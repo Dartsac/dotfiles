@@ -145,11 +145,18 @@ test("the picker offers only the newest version, and a scope is shown as configu
   }
 });
 
+const start = (h: any, mode = "tui") => h.events.get("session_start")({}, { mode, ui: { addAutocompleteProvider() {} } });
 const fables = ["fable-5-1", "fable-5-2"].map(id => model(id));
 
+test("sessions without a TUI cycle as Pi does", () => {
+  const { cycleModel } = AgentSession.prototype;
+  for (const mode of ["rpc", "print", "json"]) start(harness(), mode);
+  assert.equal(AgentSession.prototype.cycleModel, cycleModel);
+});
+
 test("/model lists only the newest versions, also when a refresh brings one", async () => {
-  harness();
-  harness(); // a reload loads the extension again
+  start(harness());
+  start(harness()); // a reload loads the extension again
   initTheme("dark");
   let catalog = fables;
   const runtime = { getAvailableSnapshot: () => catalog, getModel() {}, getError() {}, refresh: async () => {
@@ -165,7 +172,7 @@ test("/model lists only the newest versions, also when a refresh brings one", as
 });
 
 test("Ctrl+P cycles through the newest versions and leaves the scope as it was", async () => {
-  harness();
+  start(harness());
   for (const [scope, expected] of [[[], ["fable-5-2", "opus-5"]], [[{ model: fables[0] }], ["fable-5-1"]]] as const) {
     let cycled: string[] = [];
     const session = Object.create(AgentSession.prototype, {
@@ -187,13 +194,14 @@ test("/model suggestions leave out older versions, and other completions pass", 
       mode: "tui", scopedModels, modelRegistry: { getAvailable: () => fables },
       ui: { addAutocompleteProvider: (next: any) => { factory = next; } },
     });
-    const items = fables.map(({ id }) => ({ value: `test/${id}`, label: id }));
+    const items = [...fables.map(({ id }) => ({ value: `test/${id}`, label: id })), { value: "notes.md", label: "notes.md" }];
     const result = await factory({ getSuggestions: async () => ({ prefix: "", items }) }).getSuggestions([line], 0, line.length, {});
     return result?.items.map((item: any) => item.label) ?? null;
   };
-  assert.deepEqual(await suggestions("/model fab"), ["fable-5-2"]);
-  assert.deepEqual(await suggestions("/other fab"), ["fable-5-1", "fable-5-2"]);
-  assert.deepEqual(await suggestions("/model fab", [{ model: fables[0] }]), ["fable-5-1", "fable-5-2"]);
+  assert.deepEqual(await suggestions("/model fab"), ["fable-5-2", "notes.md"]);
+  assert.deepEqual(await suggestions("  /model fab"), ["fable-5-2", "notes.md"]);
+  assert.deepEqual(await suggestions("/other fab"), ["fable-5-1", "fable-5-2", "notes.md"]);
+  assert.deepEqual(await suggestions("/model fab", [{ model: fables[0] }]), ["fable-5-1", "fable-5-2", "notes.md"]);
 });
 
 test("unsupported thinking levels are omitted", async () => {

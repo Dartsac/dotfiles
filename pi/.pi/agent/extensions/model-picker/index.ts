@@ -75,9 +75,11 @@ function filterModelSuggestions(ctx: ExtensionContext) {
     triggerCharacters: current.triggerCharacters,
     async getSuggestions(lines, line, col, options) {
       const suggestions = await current.getSuggestions(lines, line, col, options);
-      if (!suggestions || ctx.scopedModels.length || !/^\/model\s/.test(lines[line] ?? "")) return suggestions;
-      const latest = new Set(latestOfEachFamily(ctx.modelRegistry.getAvailable()).map(modelKey));
-      const items = suggestions.items.filter(item => latest.has(item.value));
+      if (!suggestions || ctx.scopedModels.length || !/^\s*\/model\s/.test((lines[line] ?? "").slice(0, col))) return suggestions;
+      const available = ctx.modelRegistry.getAvailable();
+      const older = new Set(available.map(modelKey));
+      for (const model of latestOfEachFamily(available)) older.delete(modelKey(model));
+      const items = suggestions.items.filter(item => !older.has(item.value));
       return items.length ? { ...suggestions, items } : null;
     },
     applyCompletion: (...args) => current.applyCompletion(...args),
@@ -100,9 +102,10 @@ const descriptions: Record<Level, string> = {
 
 export default function modelPicker(pi: ExtensionAPI) {
   let open = false;
-  installPatches();
   pi.on("session_start", (_event, ctx) => {
-    if (ctx.mode === "tui") filterModelSuggestions(ctx);
+    if (ctx.mode !== "tui") return;
+    installPatches();
+    filterModelSuggestions(ctx);
   });
 
   async function show(ctx: ExtensionContext) {
