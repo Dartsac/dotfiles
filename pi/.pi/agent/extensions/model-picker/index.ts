@@ -6,6 +6,36 @@ type Level = ReturnType<ExtensionAPI["getThinkingLevel"]>;
 
 const modelKey = (model: { provider: string; id: string }) => `${model.provider}/${model.id}`;
 
+/** "claude-fable-5-2" is version 5.2 of "claude-fable". Snapshot dates, "-preview…" and "-latest" are neither. */
+function parseId(id: string) {
+  const base = id.replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, "").replace(/-(latest|preview.*)$/, "");
+  // Whole one- or two-digit parts only, so the size in "gemma-4-26b" stays in the family name.
+  const version = /-(\d{1,2}(?:[.-]\d{1,2})*)(?=-|$)/.exec(base);
+  return {
+    family: version ? base.replace(version[0], "") : base,
+    version: version ? version[1].split(/[.-]/).map(Number) : [],
+  };
+}
+
+/** The newest version of each model family of each provider, in the order given. */
+export function latestOfEachFamily<T extends { provider: string; id: string }>(models: readonly T[]): T[] {
+  const newest = new Map<string, { model: T; version: number[] }>();
+  for (const model of models) {
+    const { family, version } = parseId(model.id);
+    const key = modelKey({ provider: model.provider, id: family });
+    const best = newest.get(key);
+    if (best) {
+      const length = Math.max(version.length, best.version.length);
+      const difference = Array.from({ length }, (_, i) => (version[i] ?? 0) - (best.version[i] ?? 0)).find(Boolean) ?? 0;
+      // Same version: the shorter ID is the plain one, without a date or a variant.
+      if (difference < 0 || (difference === 0 && model.id.length >= best.model.id.length)) continue;
+    }
+    newest.set(key, { model, version });
+  }
+  const kept = new Set([...newest.values()].map(({ model }) => model));
+  return models.filter(model => kept.has(model));
+}
+
 const MODEL_ROWS = 9;
 const DESCRIPTION = "Pick model and thinking level (Command+M in Ghostty)";
 
@@ -35,7 +65,7 @@ export default function modelPicker(pi: ExtensionAPI) {
       const scoped = ctx.scopedModels ?? [];
       const models = scoped.length
         ? scoped.filter(({ model }) => availableKeys.has(modelKey(model)))
-        : available.map(model => ({ model, thinkingLevel: undefined }));
+        : latestOfEachFamily(available).map(model => ({ model, thinkingLevel: undefined }));
       if (!models.length) {
         ctx.ui.notify("No authenticated models available in the current scope. Check /login and /scoped-models.", "warning");
         return;

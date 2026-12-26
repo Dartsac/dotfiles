@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import picker from "./index.ts";
+import picker, { latestOfEachFamily } from "./index.ts";
 import { matchesKey, visibleWidth } from "@earendil-works/pi-tui";
 
 const model = (id: string, reasoning = true) => ({
@@ -100,6 +100,46 @@ test("scope limits models and supplies the initial thinking level", async () => 
   const h = harness({ scoped: [{ model: beta, thinkingLevel: "low" }], keys: ["enter", "enter"] });
   await h.run();
   assert.deepEqual(h.changes, [["model", "beta"], ["thinking", "low"]]);
+});
+
+const latest = (...ids: string[]) => latestOfEachFamily(ids.map(id => ({ provider: "test", id }))).map(({ id }) => id);
+
+test("each family keeps only its newest version, compared as numbers", () => {
+  assert.deepEqual(latest("claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-opus-5-5"), ["claude-fable-5-2", "claude-opus-5-5"]);
+  assert.deepEqual(latest("claude-fable-5-3", "claude-fable-5-2"), ["claude-fable-5-3"]);
+  assert.deepEqual(latest("claude-fable-5-9", "claude-fable-5-10"), ["claude-fable-5-10"]);
+  assert.deepEqual(latest("claude-fable-5-2", "claude-fable-6"), ["claude-fable-6"]);
+  assert.deepEqual(latest("gpt-6-sol", "gpt-6.2-sol", "gpt-6-luna", "gpt-6.3-astra"), ["gpt-6.2-sol", "gpt-6-luna", "gpt-6.3-astra"]);
+  assert.deepEqual(latest("gemini-3.8-flash", "gemini-3.5-flash-lite"), ["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
+});
+
+test("dated snapshots, previews and latest aliases belong to the family they name", () => {
+  assert.deepEqual(latest("claude-haiku-4-5-20251001", "claude-haiku-4-5"), ["claude-haiku-4-5"]);
+  assert.deepEqual(latest("claude-haiku-4-5-20251001", "claude-haiku-5-5"), ["claude-haiku-5-5"]);
+  assert.deepEqual(latest("gemini-2.5-pro", "gemini-3.1-pro-preview-customtools", "gemini-3.1-pro-preview", "gemini-pro-latest"), ["gemini-3.1-pro-preview"]);
+});
+
+test("models without a version, and sizes that look like one, stay", () => {
+  const ids = ["gemini-helium", "gemma-4-26b-a4b-it", "gemma-4-31b-it", "gemini-flash-latest"];
+  assert.deepEqual(latest(...ids), ids);
+});
+
+test("providers do not replace each other's models", () => {
+  const models = [{ provider: "a", id: "x-1" }, { provider: "b", id: "x-2" }];
+  assert.deepEqual(latestOfEachFamily(models), models);
+});
+
+test("the picker offers only the newest version, and a scope is shown as configured", async () => {
+  const models = [model("fable-5-1"), model("fable-5-2")];
+  for (const [scoped, older] of [[[], false], [models.map(model => ({ model })), true]] as const) {
+    const h = harness({ models, scoped });
+    const pending = h.run();
+    const screen = h.component.render(160).join("\n");
+    assert.match(screen, /fable-5-2/);
+    assert.equal(screen.includes("fable-5-1"), older);
+    h.component.handleInput("esc");
+    await pending;
+  }
 });
 
 test("unsupported thinking levels are omitted", async () => {
