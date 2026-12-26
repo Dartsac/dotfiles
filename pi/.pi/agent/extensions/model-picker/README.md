@@ -11,10 +11,11 @@ Global Pi extension. Run `/reload` after installing or changing it.
 - Choose a supported thinking level; Enter applies the model and level to this session.
 - Tab on the thinking screen returns to model selection with the search preserved.
 - Escape (or the configured cancel key) cancels either screen without applying changes.
-- Only the newest version of each model family is offered, per provider: Fable 5.2 hides 5.1 and 5, and a later 5.3 replaces it by itself. Families come from the model IDs, so a new codename counts as a family of its own. For an older version, use `/model`, or add it to the scope: a configured scope is shown as it is.
+- Only the newest version of each model family is offered, per provider: Fable 5.2 hides 5.1 and 5, and a later 5.3 replaces it by itself. Families come from the model IDs, so a new codename counts as a family of its own.
+- The same goes for Pi's own `/model` list, its suggestions and Ctrl+P. Pi's catalog keeps every model, so settings and subagents can name an older one, and `/model claude-fable-5-1` with the full ID still selects it. A configured scope is shown and cycled as it is.
 - Authenticated models are limited to the current scope when one is configured. A scoped thinking level supplies the initial selection; otherwise the current level is used, clamped to model capabilities.
 - Non-reasoning models offer only `off`.
 
-Pi records model/thinking changes in session history. This extension does not alter defaults for new sessions, credentials, or existing keybindings. Pi's built-in Ctrl+L model picker remains unchanged, but your current tmux configuration intercepts Ctrl+L for pane navigation. Shift+Tab still cycles thinking levels.
+Pi records model/thinking changes in session history. This extension does not alter defaults for new sessions, credentials, or existing keybindings. Pi's built-in model picker is also on Ctrl+L, but your current tmux configuration intercepts Ctrl+L for pane navigation. Shift+Tab still cycles thinking levels.
 
 Implementation: `index.ts`. Regression tests: `picker.test.ts`, run through Pi's bundled jiti with the same host-package aliases as the extension loader. Also checked with TypeScript and Pi's actual extension loader.

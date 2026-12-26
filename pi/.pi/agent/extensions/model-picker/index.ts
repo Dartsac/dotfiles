@@ -1,5 +1,5 @@
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { AgentSession, type ExtensionAPI, type ExtensionContext, ModelSelectorComponent } from "@earendil-works/pi-coding-agent";
 import { Input, SelectList, truncateToWidth } from "@earendil-works/pi-tui";
 
 type Level = ReturnType<ExtensionAPI["getThinkingLevel"]>;
@@ -36,6 +36,55 @@ export function latestOfEachFamily<T extends { provider: string; id: string }>(m
   return models.filter(model => kept.has(model));
 }
 
+// Pi has no setting for "newest only", and its catalog must keep the older models: subagents and settings
+// name them. So only what Pi shows is filtered. The patches outlive /reload, are installed once and
+// read the filter from here, where each load of this file puts its own.
+const shared: { latest: typeof latestOfEachFamily; patched?: boolean } =
+  ((globalThis as any)[Symbol.for("pi-model-picker.shared")] ??= {});
+shared.latest = latestOfEachFamily;
+
+function installPatches() {
+  if (shared.patched) return;
+  shared.patched = true;
+
+  // Every list of all models that /model shows goes through sortModels, also after a catalog refresh.
+  const selector = ModelSelectorComponent.prototype as any;
+  const sortModels = selector.sortModels;
+  if (sortModels) {
+    selector.sortModels = function (items: { provider: string; id: string }[]) {
+      return sortModels.call(this, shared.latest(items));
+    };
+  }
+
+  // Ctrl+P: without a scope, cycle as if the newest versions were it. Pi reads the scope before its first await.
+  const cycleModel = AgentSession.prototype.cycleModel;
+  AgentSession.prototype.cycleModel = function (...args) {
+    if (this.scopedModels.length) return cycleModel.apply(this, args);
+    this.setScopedModels(shared.latest(this.modelRuntime.getAvailableSnapshot()).map(model => ({ model })));
+    try {
+      return cycleModel.apply(this, args);
+    } finally {
+      this.setScopedModels([]);
+    }
+  };
+}
+
+/** Leaves older versions out of the suggestions for "/model …". */
+function filterModelSuggestions(ctx: ExtensionContext) {
+  ctx.ui.addAutocompleteProvider(current => ({
+    triggerCharacters: current.triggerCharacters,
+    async getSuggestions(lines, line, col, options) {
+      const suggestions = await current.getSuggestions(lines, line, col, options);
+      if (!suggestions || ctx.scopedModels.length || !/^\/model\s/.test(lines[line] ?? "")) return suggestions;
+      const latest = new Set(latestOfEachFamily(ctx.modelRegistry.getAvailable()).map(modelKey));
+      const items = suggestions.items.filter(item => latest.has(item.value));
+      return items.length ? { ...suggestions, items } : null;
+    },
+    applyCompletion: (...args) => current.applyCompletion(...args),
+    shouldTriggerFileCompletion: (...args) => current.shouldTriggerFileCompletion?.(...args) ?? true,
+  }));
+}
+
 const MODEL_ROWS = 9;
 const DESCRIPTION = "Pick model and thinking level (Command+M in Ghostty)";
 
@@ -51,6 +100,10 @@ const descriptions: Record<Level, string> = {
 
 export default function modelPicker(pi: ExtensionAPI) {
   let open = false;
+  installPatches();
+  pi.on("session_start", (_event, ctx) => {
+    if (ctx.mode === "tui") filterModelSuggestions(ctx);
+  });
 
   async function show(ctx: ExtensionContext) {
     if (ctx.mode !== "tui" || open) return;

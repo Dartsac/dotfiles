@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import picker, { latestOfEachFamily } from "./index.ts";
+import { AgentSession, initTheme, ModelSelectorComponent } from "@earendil-works/pi-coding-agent";
 import { matchesKey, visibleWidth } from "@earendil-works/pi-tui";
 
 const model = (id: string, reasoning = true) => ({
@@ -14,6 +15,7 @@ function harness(options: Record<string, any> = {}) {
   const notices: string[] = [];
   const shortcuts = new Map();
   const commands = new Map();
+  const events = new Map();
   let level = "high";
   let component: any;
   const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
@@ -22,7 +24,8 @@ function harness(options: Record<string, any> = {}) {
     setThinkingLevel: (next: string) => { level = next; changes.push(["thinking", next]); },
     setModel: async (next: any) => { if (options.auth === false) return false; changes.push(["model", next.id]); return true; },
     registerShortcut: (key: string, entry: any) => shortcuts.set(key, entry.handler),
-    registerCommand: (name: string, entry: any) => commands.set(name, entry.handler), on() {},
+    registerCommand: (name: string, entry: any) => commands.set(name, entry.handler),
+    on: (event: string, handler: any) => events.set(event, handler),
   };
   const keys: Record<string, string> = {
     "tui.select.confirm": "enter", "tui.select.cancel": "esc",
@@ -44,7 +47,7 @@ function harness(options: Record<string, any> = {}) {
     },
   };
   picker(pi);
-  return { changes, notices, shortcuts, commands, run: () => shortcuts.get("ctrl+shift+alt+m")(ctx), get component() { return component; } };
+  return { changes, notices, shortcuts, commands, events, run: () => shortcuts.get("ctrl+shift+alt+m")(ctx), get component() { return component; } };
 }
 
 test("Command+M bridge and slash command are the only registered picker routes", () => {
@@ -140,6 +143,57 @@ test("the picker offers only the newest version, and a scope is shown as configu
     h.component.handleInput("esc");
     await pending;
   }
+});
+
+const fables = ["fable-5-1", "fable-5-2"].map(id => model(id));
+
+test("/model lists only the newest versions, also when a refresh brings one", async () => {
+  harness();
+  harness(); // a reload loads the extension again
+  initTheme("dark");
+  let catalog = fables;
+  const runtime = { getAvailableSnapshot: () => catalog, getModel() {}, getError() {}, refresh: async () => {
+    catalog = [...fables, model("fable-5-3")];
+    return { aborted: false, errors: new Map() };
+  } };
+  const selector = new ModelSelectorComponent({ requestRender() {} } as any, fables[0] as any, runtime as any, [], () => {}, () => {});
+  const listed = () => selector.render(120).join("\n").match(/fable-5-\d/g);
+  assert.deepEqual([...new Set(listed())], ["fable-5-2"]);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual([...new Set(listed())], ["fable-5-3"]);
+  selector.dispose();
+});
+
+test("Ctrl+P cycles through the newest versions and leaves the scope as it was", async () => {
+  harness();
+  for (const [scope, expected] of [[[], ["fable-5-2", "opus-5"]], [[{ model: fables[0] }], ["fable-5-1"]]] as const) {
+    let cycled: string[] = [];
+    const session = Object.create(AgentSession.prototype, {
+      _scopedModels: { value: scope, writable: true },
+      _modelRuntime: { value: { getAvailableSnapshot: () => [...fables, model("opus-5")] } },
+      _cycleScopedModel: { value: async function () { cycled = this._scopedModels.map((entry: any) => entry.model.id); } },
+    });
+    await session.cycleModel("forward");
+    assert.deepEqual(cycled, expected);
+    assert.deepEqual(session.scopedModels, scope);
+  }
+});
+
+test("/model suggestions leave out older versions, and other completions pass", async () => {
+  const h = harness();
+  const suggestions = async (line: string, scopedModels: any[] = []) => {
+    let factory: any;
+    h.events.get("session_start")({}, {
+      mode: "tui", scopedModels, modelRegistry: { getAvailable: () => fables },
+      ui: { addAutocompleteProvider: (next: any) => { factory = next; } },
+    });
+    const items = fables.map(({ id }) => ({ value: `test/${id}`, label: id }));
+    const result = await factory({ getSuggestions: async () => ({ prefix: "", items }) }).getSuggestions([line], 0, line.length, {});
+    return result?.items.map((item: any) => item.label) ?? null;
+  };
+  assert.deepEqual(await suggestions("/model fab"), ["fable-5-2"]);
+  assert.deepEqual(await suggestions("/other fab"), ["fable-5-1", "fable-5-2"]);
+  assert.deepEqual(await suggestions("/model fab", [{ model: fables[0] }]), ["fable-5-1", "fable-5-2"]);
 });
 
 test("unsupported thinking levels are omitted", async () => {
