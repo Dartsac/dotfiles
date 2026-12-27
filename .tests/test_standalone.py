@@ -127,20 +127,27 @@ class CheckAtOnceTest(unittest.TestCase):
 
         self.assertEqual((failures, printed), (0, ""))
 
-    def test_no_more_than_at_once_run_together_and_the_longest_is_among_the_first(self):
-        packages = ["direnv", "eza", "fish", "tmux", standalone.LONGEST]
+    def test_no_more_than_at_once_run_together(self):
+        packages = ["direnv", "eza", "fish", "tmux", "nvim"]
+        # The shell counts the folders by their names alone: `ls` would look at
+        # each, and fail at one whose check ended meanwhile.
         failures, printed = self.check(packages, """
-            echo "$1" >> started
-            mkdir "running-$1"; ls -d running-* | wc -l; sleep 0.3; rmdir "running-$1"
+            mkdir "running-$1"; (set -- running-*; echo $#); sleep 0.3; rmdir "running-$1"
             """)
 
-        self.assertEqual(failures, 0)
+        self.assertEqual(failures, 0, printed)
         together = [int(line) for line in printed.split()]
         self.assertEqual(len(together), len(packages))
         self.assertLessEqual(max(together), standalone.AT_ONCE)
-        # The first AT_ONCE start together, in either order.
+
+    def test_the_longest_is_handed_out_first(self):
+        # One at a time: of two that start together, either can be the first to say so.
+        with mock.patch.object(standalone, "AT_ONCE", 1):
+            failures, printed = self.check(["direnv", standalone.LONGEST, "eza"], 'echo "$1" >> started')
+
+        self.assertEqual((failures, printed), (0, ""))
         started = (self.folder / "started").read_text().split()
-        self.assertIn(standalone.LONGEST, started[:standalone.AT_ONCE])
+        self.assertEqual(started, [standalone.LONGEST, "direnv", "eza"])
 
     def test_every_failure_counts_and_shows_what_it_said(self):
         failures, printed = self.check(["direnv", "eza", "fish"], """
