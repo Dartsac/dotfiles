@@ -8,12 +8,16 @@ would otherwise run for them.
 Its run(): a command that runs out of time fails and names what is still
 running, so a hang says what it is waiting for.
 
+Its packages, checked several at once: each failure is counted, and what each
+said is shown.
+
 Its fish check: fish's first start leaves nothing running in the machine,
 which the check removes once it is done.
 
 The repository's root: loading the check and the tests leaves nothing there."""
 import contextlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import re
@@ -94,6 +98,60 @@ class RunTest(unittest.TestCase):
         self.assertIn("a stuck command: still running after 2s", message)
         self.assertIn("sleep 302", message)  # the command itself
         self.assertIn("sleep 301", message)  # what the server it started waits on
+
+
+class CheckAtOnceTest(unittest.TestCase):
+    """check_at_once, with a shell script in place of each package's check:
+    $1 is the package, and the script runs in a folder of the test's own."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name).resolve()
+
+    def check(self, packages, script):
+        """What check_at_once returns, and what it prints."""
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            failures = standalone.check_at_once(packages, ["sh", "-c", f'cd "{self.folder}"; {script}', "check"])
+        return failures, printed.getvalue()
+
+    def test_two_packages_run_at_the_same_time(self):
+        # Each ends well only once it has seen the other start.
+        failures, printed = self.check(["eza", "tmux"], """
+            touch "$1"; tries=0
+            until [ -e eza ] && [ -e tmux ]; do
+                tries=$((tries + 1)); [ $tries -lt 100 ] || { echo "$1 ran alone"; exit 1; }
+                sleep 0.1
+            done""")
+
+        self.assertEqual((failures, printed), (0, ""))
+
+    def test_no_more_than_at_once_run_together_and_the_longest_is_among_the_first(self):
+        packages = ["direnv", "eza", "fish", "tmux", standalone.LONGEST]
+        failures, printed = self.check(packages, """
+            echo "$1" >> started
+            mkdir "running-$1"; ls -d running-* | wc -l; sleep 0.3; rmdir "running-$1"
+            """)
+
+        self.assertEqual(failures, 0)
+        together = [int(line) for line in printed.split()]
+        self.assertEqual(len(together), len(packages))
+        self.assertLessEqual(max(together), standalone.AT_ONCE)
+        # The first AT_ONCE start together, in either order.
+        started = (self.folder / "started").read_text().split()
+        self.assertIn(standalone.LONGEST, started[:standalone.AT_ONCE])
+
+    def test_every_failure_counts_and_shows_what_it_said(self):
+        failures, printed = self.check(["direnv", "eza", "fish"], """
+            case $1 in
+            direnv) echo "FAIL  direnv: why"; exit 1 ;;
+            eza) echo "a traceback" >&2; kill -9 $$ ;;
+            *) echo "ok    $1" ;;
+            esac""")
+
+        self.assertEqual(failures, 2)
+        self.assertEqual(sorted(printed.splitlines()), ["FAIL  direnv: why", "a traceback", "ok    fish"])
 
 
 def running_in(folder):

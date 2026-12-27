@@ -368,7 +368,8 @@ on any error. It also removes each dependency in turn and checks that
 dependencies once more with only the required ones. For Ghostty, tmux, fish
 and Neovim it then runs `theme-sync` with a made-up Dracula PRO package
 (`.tests/synthetic_theme.py`) and checks that the tool shows its colors
-and still keeps the local override's own settings. The dependencies must be
+and still keeps the local override's own settings. It checks two packages at
+a time, each in a copy of its own. The dependencies must be
 installed where it runs: a font in your own font folder (`~/Library/Fonts`,
 `~/.local/share/fonts`), since one installed for every user cannot be hidden.
 Nor can a command that an app keeps in a folder of its own, as `Ghostty.app`

@@ -24,6 +24,9 @@ for it, and the package's line says so. A tool the check cannot start
 (Karabiner, which would take this machine's keyboard) is checked another way,
 and the package's line says that too.
 
+Several packages are checked AT_ONCE at a time, each in a process and a copy
+of the clone of its own, and each package's lines are printed as it ends.
+
 A package with optional dependencies may also be started on a machine that
 has only its required ones: the tool must still start cleanly.
 
@@ -36,6 +39,7 @@ PATH or from where their app keeps them, and fonts from this user's own font
 folder.
 """
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import fcntl
 from importlib.machinery import SourceFileLoader
 import importlib.util
@@ -80,6 +84,12 @@ COLOR_CODE = re.compile(r"\x1b\[[0-9;]*m")
 # (2.37.1) print these even when DIRENV_LOG_FORMAT is empty, so they are
 # expected rather than silenced.
 DIRENV_REPORTS = re.compile(r"direnv: (loading|using|export) ")
+# How many packages are checked at once, and the one that is among the first:
+# nvim's check takes about as long as all the others together, so two at a time
+# end with it. More would only take processor time from its parser builds, and from
+# the checks that wait for a screen (TERMINAL_TIMEOUT).
+AT_ONCE = 2
+LONGEST = "nvim"
 # How long a command may run when its check names no time of its own. One that
 # hangs then fails, and says what it left running, instead of stopping the run.
 RUN_TIMEOUT = 120
@@ -1063,6 +1073,25 @@ def check(package, manifest, clone, hidden):
     return unchecked
 
 
+def check_at_once(packages, command=(sys.executable, "-B", __file__)):
+    """Check each package in a process of its own (`command` and its name),
+    AT_ONCE at a time, and print what each says as it ends. Return how many
+    failed."""
+    def check_alone(package):
+        return subprocess.run([*command, package], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True, errors="replace")
+
+    failures = 0
+    with ThreadPoolExecutor(AT_ONCE) as pool:
+        # False sorts before True: the longest first, the others as named.
+        checks = [pool.submit(check_alone, package) for package in sorted(packages, key=lambda p: p != LONGEST)]
+        for ended in as_completed(checks):
+            result = ended.result()
+            print(result.stdout, end="", flush=True)
+            failures += result.returncode != 0
+    return failures
+
+
 def main(args):
     known = manifests()
     if args == ["--list"]:
@@ -1073,21 +1102,22 @@ def main(args):
     if unknown:
         print(f"no standalone check for: {', '.join(unknown)}", file=sys.stderr)
         return 2
+    if len(packages) > 1:
+        return 1 if check_at_once(packages) else 0
     # Every declared dependency is hidden from the system tools, so each
     # package sees only its own.
     hidden = {d["command"] for m in known.values() for d in m["dependencies"] if "command" in d}
-    failures = 0
+    [package] = packages
     with tempfile.TemporaryDirectory() as temp:
         clone = Path(temp).resolve() / "dotfiles"
         copy_tree(clone)
-        for package in packages:
-            try:
-                unchecked = check(package, known[package], clone, hidden)
-                print(f"ok    {package}" + "".join(f"\n      {u}" for u in unchecked))
-            except Failed as failure:
-                failures += 1
-                print(f"FAIL  {package}: {failure}")
-    return 1 if failures else 0
+        try:
+            unchecked = check(package, known[package], clone, hidden)
+        except Failed as failure:
+            print(f"FAIL  {package}: {failure}")
+            return 1
+    print(f"ok    {package}" + "".join(f"\n      {u}" for u in unchecked))
+    return 0
 
 
 if __name__ == "__main__":
