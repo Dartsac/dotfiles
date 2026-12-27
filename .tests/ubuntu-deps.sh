@@ -6,10 +6,7 @@
 set -eu
 sudo=
 [ "$(id -u)" = 0 ] || sudo=sudo
-# The fish package needs fish 4 or newer: the fish project's own PPA has it.
 $sudo apt-get update
-$sudo apt-get install -y software-properties-common
-$sudo add-apt-repository -y ppa:fish-shell/release-4
 $sudo apt-get install -y stow direnv eza fish tmux fzf zoxide lazygit git ripgrep curl build-essential ghostty xz-utils
 
 # Ubuntu's neovim and tree-sitter-cli are older than nvim needs (Neovim 0.12,
