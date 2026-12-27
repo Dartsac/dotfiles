@@ -3,7 +3,11 @@
 name: standalone
 
 on:
+  # main moves only to a commit whose runs on a branch were green, and they are
+  # that commit's on main too: a second run would take another macOS machine,
+  # which GitHub is often short of, for the same answer.
   push:
+    branches-ignore: [main]
   pull_request:
   workflow_dispatch:
 

@@ -42,8 +42,9 @@ macOS-only `Library` folder.
 
 macOS is the primary platform: the owner uses it every day. The core packages
 (fish, nvim, tmux, lazygit, direnv, eza and ghostty) are also promised on
-Linux. On every push, GitHub Actions stows each package on offer alone and
-checks that it works, on macOS and, for the core packages, on Ubuntu.
+Linux. Before a commit reaches `main`, GitHub Actions stows each package on
+offer alone and checks that it works, on macOS and, for the core packages, on
+Ubuntu.
 
 | Package                 | What it configures                                                                              | Platforms    | Needs                 | Optional dependencies             |
 | ----------------------- | ----------------------------------------------------------------------------------------------- | ------------ | --------------------- | --------------------------------- |
@@ -390,7 +391,8 @@ Pi extensions' tests and type check where Pi is installed, and what only the
 owner's machines have: each package's own tests, and those of the owner's own
 scripts. It names every suite it skips; `.tests/all.sh nvim` runs the suites with that word in their name.
 
-GitHub Actions runs it on macOS and Ubuntu on every push
+GitHub Actions runs it on macOS and Ubuntu on every push to a branch other
+than `main`, which moves only to a commit that passed on one
 (`.github/workflows/standalone.yml`), with `./install`'s own tests and this
 README's catalog (`.tests/test_install.py`), `theme-sync`'s and its pre-commit hook's
 (`.tests/test_theme_sync.py`) and the check's (`.tests/test_standalone.py`:
@@ -405,7 +407,7 @@ it before pushing a change that Linux could take differently.
 
 The repository's Python passes `ruff check`. `ruff.toml` has the rules: names
 that are unused or undefined, and syntax that Python 3.9, macOS's own, cannot
-read. GitHub Actions runs it on every push (`.github/workflows/lint.yml`). The
+read. GitHub Actions runs it on those pushes too (`.github/workflows/lint.yml`). The
 pre-commit hook runs it on the staged files where ruff is installed
 (`brew install ruff`), and lets the commit through where it is not. The hook's
 tests run in both workflows: with ruff in `lint.yml`, without it in
