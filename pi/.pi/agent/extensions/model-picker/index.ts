@@ -36,12 +36,28 @@ export function latestOfEachFamily<T extends { provider: string; id: string }>(m
   return models.filter(model => kept.has(model));
 }
 
+/** Newest versions the owner has no use for. A newer version of one is offered again, to be judged anew. */
+const HIDDEN = new Set([
+  "google/gemini-3.1-pro-preview",
+  "google/gemini-3.5-flash-lite",
+  "google/gemini-3.8-flash",
+  "google/gemini-4-argon", // deprecated: Google routes it to Carbon
+  "google/gemini-4-hydrogen",
+  "google/gemini-robotics-er-2-preview",
+  "google/gemma-4-26b-a4b-it",
+  "google/gemma-4-31b-it",
+]);
+
+/** The models to choose from: the newest of each family, without the hidden ones. */
+export const offered = <T extends { provider: string; id: string }>(models: readonly T[]): T[] =>
+  latestOfEachFamily(models).filter(model => !HIDDEN.has(modelKey(model)));
+
 // Pi has no setting for "newest only", and its catalog must keep the older models: subagents and settings
 // name them. So only what Pi shows is filtered. The patches outlive /reload, are installed once and
 // read the filter from here, where each load of this file puts its own.
-const shared: { latest: typeof latestOfEachFamily; patched?: boolean } =
+const shared: { offered: typeof offered; patched?: boolean } =
   ((globalThis as any)[Symbol.for("pi-model-picker.shared")] ??= {});
-shared.latest = latestOfEachFamily;
+shared.offered = offered;
 
 function installPatches() {
   if (shared.patched) return;
@@ -52,7 +68,7 @@ function installPatches() {
   const sortModels = selector.sortModels;
   if (sortModels) {
     selector.sortModels = function (items: { provider: string; id: string }[]) {
-      return sortModels.call(this, shared.latest(items));
+      return sortModels.call(this, shared.offered(items));
     };
   }
 
@@ -60,7 +76,9 @@ function installPatches() {
   const cycleModel = AgentSession.prototype.cycleModel;
   AgentSession.prototype.cycleModel = function (...args) {
     if (this.scopedModels.length) return cycleModel.apply(this, args);
-    this.setScopedModels(shared.latest(this.modelRuntime.getAvailableSnapshot()).map(model => ({ model })));
+    const models = shared.offered(this.modelRuntime.getAvailableSnapshot());
+    if (!models.length) return Promise.resolve(undefined); // Pi takes an empty scope for none at all
+    this.setScopedModels(models.map(model => ({ model })));
     try {
       return cycleModel.apply(this, args);
     } finally {
@@ -69,7 +87,7 @@ function installPatches() {
   };
 }
 
-/** Leaves older versions out of the suggestions for "/model …". */
+/** Leaves models that are not offered out of the suggestions for "/model …". */
 function filterModelSuggestions(ctx: ExtensionContext) {
   ctx.ui.addAutocompleteProvider(current => ({
     triggerCharacters: current.triggerCharacters,
@@ -77,9 +95,9 @@ function filterModelSuggestions(ctx: ExtensionContext) {
       const suggestions = await current.getSuggestions(lines, line, col, options);
       if (!suggestions || ctx.scopedModels.length || !/^\s*\/model\s/.test((lines[line] ?? "").slice(0, col))) return suggestions;
       const available = ctx.modelRegistry.getAvailable();
-      const older = new Set(available.map(modelKey));
-      for (const model of latestOfEachFamily(available)) older.delete(modelKey(model));
-      const items = suggestions.items.filter(item => !older.has(item.value));
+      const leftOut = new Set(available.map(modelKey));
+      for (const model of offered(available)) leftOut.delete(modelKey(model));
+      const items = suggestions.items.filter(item => !leftOut.has(item.value));
       return items.length ? { ...suggestions, items } : null;
     },
     applyCompletion: (...args) => current.applyCompletion(...args),
@@ -121,7 +139,7 @@ export default function modelPicker(pi: ExtensionAPI) {
       const scoped = ctx.scopedModels ?? [];
       const models = scoped.length
         ? scoped.filter(({ model }) => availableKeys.has(modelKey(model)))
-        : latestOfEachFamily(available).map(model => ({ model, thinkingLevel: undefined }));
+        : offered(available).map(model => ({ model, thinkingLevel: undefined }));
       if (!models.length) {
         ctx.ui.notify("No authenticated models available in the current scope. Check /login and /scoped-models.", "warning");
         return;

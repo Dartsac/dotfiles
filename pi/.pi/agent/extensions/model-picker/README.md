@@ -12,6 +12,7 @@ Global Pi extension. Run `/reload` after installing or changing it.
 - Tab on the thinking screen returns to model selection with the search preserved.
 - Escape (or the configured cancel key) cancels either screen without applying changes.
 - Only the newest version of each model family is offered, per provider: Fable 5.2 hides 5.1 and 5, and a later 5.3 replaces it by itself. Families come from the model IDs, so a new codename counts as a family of its own.
+- `HIDDEN` in `index.ts` lists newest versions that are not offered either. It names exact versions: a newer one of the same family is offered again.
 - The same goes for Pi's own `/model` list, its suggestions and Ctrl+P. Pi's catalog keeps every model, so settings and subagents can name an older one, and `/model claude-fable-5-1` with the full ID still selects it. A configured scope is shown and cycled as it is.
 - Authenticated models are limited to the current scope when one is configured. A scoped thinking level supplies the initial selection; otherwise the current level is used, clamped to model capabilities.
 - Non-reasoning models offer only `off`.

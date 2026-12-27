@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import picker, { latestOfEachFamily } from "./index.ts";
+import picker, { latestOfEachFamily, offered } from "./index.ts";
 import { AgentSession, initTheme, ModelSelectorComponent } from "@earendil-works/pi-coding-agent";
 import { matchesKey, visibleWidth } from "@earendil-works/pi-tui";
 
@@ -202,6 +202,55 @@ test("/model suggestions leave out older versions, and other completions pass", 
   assert.deepEqual(await suggestions("  /model fab"), ["fable-5-2", "notes.md"]);
   assert.deepEqual(await suggestions("/other fab"), ["fable-5-1", "fable-5-2", "notes.md"]);
   assert.deepEqual(await suggestions("/model fab", [{ model: fables[0] }]), ["fable-5-1", "fable-5-2", "notes.md"]);
+});
+
+test("a hidden model stays hidden until its family has a newer version", () => {
+  const google = (...ids: string[]) => offered(ids.map(id => ({ provider: "google", id }))).map(({ id }) => id);
+  assert.deepEqual(google("gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon"), ["gemini-4-carbon"]);
+  assert.deepEqual(google("gemini-3.8-flash", "gemini-5-flash"), ["gemini-5-flash"]);
+  const elsewhere = [{ provider: "test", id: "gemini-3.8-flash" }];
+  assert.deepEqual(offered(elsewhere), elsewhere);
+});
+
+test("the picker, /model, its suggestions and Ctrl+P all leave out hidden models", async () => {
+  const catalog = ["gemini-4-argon", "gemini-4-carbon"].map(id => ({ ...model(id), provider: "google" }));
+  const h = harness({ models: catalog });
+  let factory: any;
+  h.events.get("session_start")({}, {
+    mode: "tui", scopedModels: [], modelRegistry: { getAvailable: () => catalog },
+    ui: { addAutocompleteProvider: (next: any) => { factory = next; } },
+  });
+  const pending = h.run();
+  assert.doesNotMatch(h.component.render(160).join("\n"), /argon/);
+  h.component.handleInput("esc");
+  await pending;
+
+  initTheme("dark");
+  const runtime = { getAvailableSnapshot: () => catalog, getModel() {}, getError() {}, refresh: async () => ({ aborted: false, errors: new Map() }) };
+  const selector = new ModelSelectorComponent({ requestRender() {} } as any, catalog[1] as any, runtime as any, [], () => {}, () => {});
+  assert.doesNotMatch(selector.render(120).join("\n"), /argon/);
+  selector.dispose();
+
+  const items = catalog.map(({ id }) => ({ value: `google/${id}`, label: id }));
+  const result = await factory({ getSuggestions: async () => ({ prefix: "", items }) }).getSuggestions(["/model gem"], 0, 10, {});
+  assert.deepEqual(result.items.map((item: any) => item.label), ["gemini-4-carbon"]);
+
+  let cycled: string[] = [];
+  const session = Object.create(AgentSession.prototype, {
+    _scopedModels: { value: [], writable: true },
+    _modelRuntime: { value: runtime },
+    _cycleScopedModel: { value: async function () { cycled = this._scopedModels.map((entry: any) => entry.model.id); } },
+  });
+  await session.cycleModel("forward");
+  assert.deepEqual(cycled, ["gemini-4-carbon"]);
+
+  // Pi takes an empty scope for none at all, and would cycle through every model.
+  const onlyHidden = Object.create(AgentSession.prototype, {
+    _scopedModels: { value: [], writable: true },
+    _modelRuntime: { value: { getAvailableSnapshot: () => [catalog[0]] } },
+    _cycleAvailableModel: { value: async () => assert.fail("cycled through hidden models") },
+  });
+  assert.equal(await onlyHidden.cycleModel("forward"), undefined);
 });
 
 test("unsupported thinking levels are omitted", async () => {
