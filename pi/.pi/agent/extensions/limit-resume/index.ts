@@ -20,22 +20,28 @@ const GIVE_UP_AFTER = 6 * 60 * MINUTE;
 /** The clock is read this often instead of one long timer, which would stand still while the Mac sleeps. */
 const CHECK_EVERY = 15_000;
 
+/** `time`, unless no date is that far away: it would show as "Invalid Date". */
+function validTime(time: number): number | undefined {
+  return Number.isNaN(new Date(time).getTime()) ? undefined : time;
+}
+
 /** When the limit behind a 429 response resets, in ms since the epoch. */
-function resetFromHeaders(headers: Record<string, string>): number | undefined {
+function resetFromHeaders(headers: Record<string, string> = {}): number | undefined {
   // `retry-after` can be far shorter than the wait when the account's own limit is reached.
   if (headers["anthropic-ratelimit-unified-status"] === "rejected") {
     const reset = Number(headers["anthropic-ratelimit-unified-reset"]);
-    if (reset > 0) return reset * 1000;
+    if (reset > 0 && validTime(reset * 1000)) return reset * 1000;
   }
-  const retryAfter = headers["retry-after"] ?? ""; // seconds, or a date
-  const time = Number(retryAfter) > 0 ? Date.now() + Number(retryAfter) * 1000 : Date.parse(retryAfter);
-  return Number.isNaN(time) ? undefined : time;
+  const retryAfter = headers["retry-after"] ?? "";
+  const seconds = Number(retryAfter);
+  if (Number.isNaN(seconds)) return validTime(Date.parse(retryAfter));
+  return seconds > 0 ? validTime(Date.now() + seconds * 1000) : undefined;
 }
 
 /** Codex sends no headers over its WebSocket, but its message can say "Try again in ~90 min." */
 function resetFromText(text: string): number | undefined {
   const minutes = /try again in ~?(\d+) min/i.exec(text)?.[1];
-  return minutes ? Date.now() + Number(minutes) * MINUTE : undefined;
+  return minutes ? validTime(Date.now() + Number(minutes) * MINUTE) : undefined;
 }
 
 function clock(time: number): string {
@@ -62,19 +68,24 @@ export default function (pi: ExtensionAPI) {
     if (!timer) return;
     clearInterval(timer);
     timer = undefined;
-    ctx.ui.setStatus(NAME, undefined);
+    try { ctx.ui.setStatus(NAME, undefined); } catch { /* the session is gone, and its footer with it */ }
   }
 
   function waitUntil(time: number, ctx: ExtensionContext) {
     stopWaiting(ctx);
     ctx.ui.setStatus(NAME, `Usage limit: continues at ${clock(time)} · /${NAME} cancels`);
     timer = setInterval(() => {
-      if (Date.now() < time || !ctx.isIdle()) return;
-      stopWaiting(ctx);
-      pi.sendMessage(
-        { customType: NAME, content: "The provider's limit that stopped the last request should be over. Continue from where you stopped.", display: true },
-        { triggerTurn: true },
-      );
+      // Outside any Pi handler an error ends Pi. A session that cannot be continued stays stopped instead.
+      try {
+        if (Date.now() < time || !ctx.isIdle()) return;
+        stopWaiting(ctx);
+        pi.sendMessage(
+          { customType: NAME, content: "The provider's limit that stopped the last request should be over. Continue from where you stopped.", display: true },
+          { triggerTurn: true },
+        );
+      } catch {
+        stopWaiting(ctx);
+      }
     }, CHECK_EVERY);
     timer.unref?.();
   }

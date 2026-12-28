@@ -20,10 +20,13 @@ function load(t: TestContext, mode = "tui") {
   let command: (args: string, ctx: any) => Promise<void>;
   let status: string | undefined;
   let idle = true;
+  let broken: "ctx" | "send" | undefined;
+  // Pi's own objects throw like this once their session has been replaced.
+  const live = () => { if (broken === "ctx") throw new Error("This extension ctx is stale after session replacement or reload"); };
   const ctx = {
     mode,
-    isIdle: () => idle,
-    ui: { setStatus: (_id: string, text?: string) => { status = text; }, notify: (text: string) => { notices.push(text); } },
+    isIdle: () => { live(); return idle; },
+    ui: { setStatus: (_id: string, text?: string) => { live(); status = text; }, notify: (text: string) => { live(); notices.push(text); } },
   };
   const emit = async (type: string, event: object = {}) => {
     for (const handler of handlers.get(type) ?? []) await handler({ type, ...event }, ctx);
@@ -31,7 +34,7 @@ function load(t: TestContext, mode = "tui") {
   limitResume({
     on: (type: string, handler: any) => handlers.set(type, [...(handlers.get(type) ?? []), handler]),
     registerCommand: (_name: string, options: any) => { command = options.handler; },
-    sendMessage: (message: any, options: any) => { sent.push({ message, options }); },
+    sendMessage: (message: any, options: any) => { if (broken) throw new Error("cannot send"); sent.push({ message, options }); },
   } as any);
 
   const reply = (message: object) => emit("message_end", { message: { role: "assistant", ...message } });
@@ -39,6 +42,7 @@ function load(t: TestContext, mode = "tui") {
     sent, notices, emit,
     get status() { return status; },
     setIdle(value: boolean) { idle = value; },
+    break(what: typeof broken) { broken = what; },
     cancel: () => command("", ctx),
     /** A run that ends on `errorMessage`, after a response with these headers. */
     async fail(errorMessage: string, headers?: Record<string, string>, aborted = false) {
@@ -264,6 +268,75 @@ test("a message from the owner starts the 6 hours again; the extension's own doe
     await pi.fail(ANTHROPIC_429, rejected(9 * HOUR));
     pi.pass(HOUR + 2 * MINUTE);
     assert.equal(pi.sent.length, resumes ? 1 : 0, start.messageType);
+    t.mock.timers.reset();
+  }
+});
+
+// Pi exits on an error thrown from a timer, so none may leave it.
+for (const what of ["ctx", "send"] as const) {
+  test(`a resume that cannot happen (${what}) does not end Pi, and is not repeated`, async (t) => {
+    const pi = load(t);
+    await pi.fail(ANTHROPIC_429, rejected(HOUR));
+    pi.break(what);
+    assert.doesNotThrow(() => pi.pass(2 * HOUR));
+    pi.break(undefined);
+    pi.pass(2 * HOUR);
+    assert.equal(pi.sent.length, 0);
+  });
+}
+
+test("a response without headers, or with nonsense in them, is tried again like one with no reset time", async (t) => {
+  for (const headers of [
+    undefined,
+    {},
+    { "retry-after": "soon" },
+    { "retry-after": "-5" },
+    { "anthropic-ratelimit-unified-status": "rejected" },
+    { "anthropic-ratelimit-unified-status": "rejected", "anthropic-ratelimit-unified-reset": "NaN" },
+    { "anthropic-ratelimit-unified-status": "rejected", "anthropic-ratelimit-unified-reset": "1e300" },
+    { "retry-after": "1e300" },
+  ]) {
+    const pi = load(t);
+    await pi.emit("agent_start");
+    await pi.emit("after_provider_response", { status: 429, headers });
+    await pi.emit("message_end", { message: { role: "assistant", stopReason: "error", errorMessage: ANTHROPIC_429 } });
+    await pi.emit("agent_settled", { aborted: false });
+    assert.doesNotMatch(`${pi.status} ${pi.notices}`, /invalid|nan|undefined,/i, JSON.stringify(headers));
+    pi.pass(4 * MINUTE);
+    assert.equal(pi.sent.length, 0, JSON.stringify(headers));
+    pi.pass(4 * MINUTE);
+    assert.equal(pi.sent.length, 1, JSON.stringify(headers));
+    t.mock.timers.reset();
+  }
+});
+
+test("no order of events throws, or sends twice without a new stop in between", async (t) => {
+  let seed = 1;
+  const pick = <T>(items: readonly T[]): T => items[(seed = (seed * 48271) % 2147483647) % items.length];
+  for (let round = 0; round < 2000; round++) {
+    const pi = load(t);
+    const steps: string[] = [];
+    let settled = 0;
+    for (let i = 0; i < 25; i++) {
+      const step = pick(["agent_start", "response", "reply", "agent_settled", "agent_settled", "before_agent_start", "model_select", "session_tree", "session_shutdown", "cancel", "break", "mend", "busy", "idle", "pass", "pass"] as const);
+      steps.push(step);
+      try {
+        if (step === "response") await pi.emit("after_provider_response", { status: pick([200, 429, 429, 500, 529]), headers: pick([undefined, {}, rejected(HOUR), rejected(-HOUR), rejected(90 * HOUR), { "retry-after": "x" }]) });
+        else if (step === "reply") await pi.emit("message_end", { message: { role: pick(["assistant", "assistant", "user"]), stopReason: pick(["stop", "error", "error", "aborted", "length", "toolUse"]), errorMessage: pick([undefined, "", ANTHROPIC_429, CODEX_OVERLOADED, GEMINI_QUOTA]) } });
+        else if (step === "agent_settled") { settled++; await pi.emit(step, { aborted: pick([true, false, false]) }); }
+        else if (step === "before_agent_start") await pi.emit(step, { messageType: pick(["user", "custom"]) });
+        else if (step === "cancel") await pi.cancel();
+        else if (step === "break") pi.break(pick(["ctx", "send"]));
+        else if (step === "mend") pi.break(undefined);
+        else if (step === "busy" || step === "idle") pi.setIdle(step === "idle");
+        else if (step === "pass") pi.pass(pick([MINUTE, HOUR, 7 * HOUR]));
+        else await pi.emit(step);
+      } catch (error) {
+        // Pi reports an error a handler throws. Only a dead session's own ctx may cause one, and never from the timer.
+        if (step === "pass" || !/stale/.test(String(error))) assert.fail(`${steps.join(" > ")}: ${error}`);
+      }
+      assert.ok(pi.sent.length <= settled, steps.join(" > "));
+    }
     t.mock.timers.reset();
   }
 });
