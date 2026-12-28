@@ -9,6 +9,10 @@ on:
   push:
     branches-ignore: [main]
   pull_request:
+  # On main: a branch finds the Homebrew archive that main's run kept, and no
+  # other branch's. It also shows when a tool's new version breaks a package.
+  schedule:
+    - cron: "17 9 * * *"
   workflow_dispatch:
 
 jobs:
@@ -27,11 +31,24 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Name what Homebrew would install now (macOS)
+        if: runner.os == 'macOS'
+        id: homebrew
+        run: |
+          key=$(.tests/macos-deps.sh --key)
+          echo "key=$key" >>"$GITHUB_OUTPUT"
+
+      # Under that name alone: an archive with any other version is not used.
+      - name: The archive of its installs, where one is kept (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/homebrew.tar
+          key: ${{ steps.homebrew.outputs.key }}
+
       - name: Install the packages' dependencies (macOS)
         if: runner.os == 'macOS'
-        run: |
-          brew install stow direnv eza fish tmux fzf zoxide lazygit git neovim ripgrep tree-sitter-cli
-          brew install --cask ghostty font-hack-nerd-font karabiner-elements
+        run: .tests/macos-deps.sh "$RUNNER_TEMP/homebrew.tar"
 
       - name: Install the packages' dependencies (Ubuntu)
         if: runner.os == 'Linux'

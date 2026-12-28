@@ -347,7 +347,7 @@ other than your home directory.
 
 `./install --help` describes the fields of `README.package.json`. A new
 package gets one, a check in `.tests/standalone.py`, its dependencies in
-`.github/workflows/standalone.yml` and `.tests/ubuntu-deps.sh`, and a row in
+`.tests/macos-deps.sh` and `.tests/ubuntu-deps.sh`, and a row in
 the catalog above; a test fails until an offered package has its check and
 its row.
 
@@ -392,8 +392,8 @@ owner's machines have: each package's own tests, and those of the owner's own
 scripts. It names every suite it skips; `.tests/all.sh nvim` runs the suites with that word in their name.
 
 GitHub Actions runs it on macOS and Ubuntu on every push to a branch other
-than `main`, which moves only to a commit that passed on one
-(`.github/workflows/standalone.yml`), with `./install`'s own tests and this
+than `main`, which moves only to a commit that passed on one, and once a day on
+`main` (`.github/workflows/standalone.yml`), with `./install`'s own tests and this
 README's catalog (`.tests/test_install.py`), `theme-sync`'s and its pre-commit hook's
 (`.tests/test_theme_sync.py`) and the check's (`.tests/test_standalone.py`:
 git on its machines never reaches your credentials); the macOS job runs those

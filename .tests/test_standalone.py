@@ -14,10 +14,15 @@ said is shown.
 Its fish check: fish's first start leaves nothing running in the machine,
 which the check removes once it is done.
 
+What installs its dependencies on CI's macOS machine: an archive of the
+installs gives the next machine the same files, and never those of another
+version.
+
 The repository's root: loading the check and the tests leaves nothing there."""
 import contextlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -263,6 +268,146 @@ class FishFirstStartTest(unittest.TestCase):
         generated = machine.home / ".cache/fish/generated_completions"
         made = len(list(generated.iterdir())) if generated.exists() else 0
         self.assertEqual(made, 0, "fish read the man pages into completions on its first start")
+
+
+# Linux has another tar: its -U removes no folder, and stops there.
+@unittest.skipUnless(sys.platform == "darwin", "macOS alone runs it")
+class MacosDepsTest(unittest.TestCase):
+    """.tests/macos-deps.sh on machines of the test's own: a folder stands for
+    /, and a `brew` that writes there what an install would, and a `sudo`
+    that only runs its command, stand before the system's tools."""
+
+    BREW = """#!/bin/sh
+        echo "$*" >>"$CALLS"
+        case "$*" in
+        *"$BREW_FAILS"*) exit 1 ;;
+        deps*) echo ncurses ;;
+        info*--formula*ncurses*) cat "$INFO/formulae" ;;
+        info*--cask*) cat "$INFO/casks" ;;
+        "install --cask "*)
+            cd "$MACOS_DEPS_ROOT"
+            mkdir -p Applications/Ghostty.app "Applications/An App.app" "$HOME/Library/Fonts"
+            mkdir -p "Library/Application Support/org.pqrs"
+            echo ghostty >Applications/Ghostty.app/ghostty
+            echo cli >"Applications/An App.app/cli"
+            ln -s "../../../Applications/An App.app/cli" opt/homebrew/bin/cli
+            echo font >"$HOME/Library/Fonts/Hack.ttf" ;;
+        "install "*)
+            cd "$MACOS_DEPS_ROOT/opt/homebrew"
+            mkdir -p Cellar/tmux/3/bin bin opt
+            echo tmux >Cellar/tmux/3/bin/tmux; chmod 755 Cellar/tmux/3/bin/tmux
+            touch -t 202001010000 Cellar/tmux/3/bin/tmux
+            ln -sf ../Cellar/tmux/3/bin/tmux bin/tmux; ln -sf ../Cellar/tmux/3 opt/tmux
+            # A folder one package alone was in is a link to it, until a second comes.
+            rm share; mkdir share; ln -s ../Cellar/xorg/share/x.pc share/x.pc; echo tmux >share/tmux.pc
+            echo index >Library/index ;;
+        esac
+        """
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name).resolve()
+        self.stubs, self.calls = self.folder / "stubs", self.folder / "calls"
+        self.stubs.mkdir()
+        for name, text in {"brew": self.BREW, "sudo": '#!/bin/sh\nexec "$@"\n'}.items():
+            (self.stubs / name).write_text(text)
+            (self.stubs / name).chmod(0o755)
+        self.formula = {"name": "tmux", "bottle": {"stable": {"files": {"arm64": {"sha256": "aa"}}}}}
+        self.needed = {"name": "ncurses", "bottle": {"stable": {"files": {"arm64": {"sha256": "ee"}}}}}
+        self.cask = {"token": "ghostty", "version": "1", "sha256": "bb"}
+
+    def machine(self, name):
+        """A machine's /, with what it has before any install."""
+        root = self.folder / name
+        for folder in ("opt/homebrew/Library", "opt/homebrew/bin", "opt/homebrew/Cellar/xorg/share",
+                       "Applications/Xcode.app", "home"):
+            (root / folder).mkdir(parents=True)
+        (root / "opt/homebrew/Cellar/xorg/share/x.pc").write_text("xorg")
+        (root / "opt/homebrew/share").symlink_to("Cellar/xorg/share")
+        (root / "opt/homebrew/bin/brew").write_text("the machine's own")
+        return root
+
+    def run_script(self, argument, root=None, brew_fails="nothing", **changed):
+        (self.folder / "formulae").write_text(json.dumps({"formulae": [self.formula, self.needed]}))
+        (self.folder / "casks").write_text(json.dumps({"casks": [self.cask]}))
+        root = root or self.folder
+        env = {"PATH": f"{self.stubs}:/usr/bin:/bin:/usr/sbin:/sbin", "HOME": f"{root}/home", "MACOS_DEPS_ROOT": f"{root}/",
+               "CALLS": str(self.calls), "INFO": str(self.folder), "BREW_FAILS": brew_fails,
+               "GITHUB_ACTIONS": "true", "ImageOS": "macos26", "ImageVersion": "1", **changed}
+        return subprocess.run(["sh", str(REPO / ".tests/macos-deps.sh"), str(argument)], env=env, capture_output=True,
+                              text=True)
+
+    def key(self, **changed):
+        result = self.run_script("--key", **changed)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertRegex(result.stdout, r"\Ahomebrew-[\w.-]+-[0-9a-f]{32}\n\Z")
+        return result.stdout
+
+    @staticmethod
+    def files(root):
+        """Each path under `root`: a link's target, or a file's mode and text."""
+        return {str(path.relative_to(root)): os.readlink(path) if path.is_symlink() else
+                (path.stat().st_mode, path.read_text() if path.is_file() else None) for path in root.rglob("*")}
+
+    def test_the_next_machine_gets_from_the_archive_what_the_first_installed(self):
+        first, second, archive = self.machine("first"), self.machine("second"), self.folder / "homebrew.tar"
+        result = self.run_script(archive, first)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("install", self.calls.read_text())
+        self.calls.unlink()
+
+        result = self.run_script(archive, second)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.calls.exists(), "Homebrew ran although there is an archive")
+        installed = self.files(first)
+        # Homebrew's own index is the one thing an archive leaves out.
+        del installed["opt/homebrew/Library/index"]
+        # Each machine's home is in its own /, so its fonts are as well.
+        self.assertIn("home/Library/Fonts/Hack.ttf", installed)
+        self.assertEqual(self.files(second), installed)
+
+    def test_an_install_that_fails_leaves_no_archive(self):
+        for fails in ("install stow", "install --cask"):
+            with self.subTest(fails=fails):
+                archive = self.folder / "homebrew.tar"
+                result = self.run_script(archive, self.machine(fails), brew_fails=fails)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(archive.exists())
+
+    def test_the_name_is_the_same_until_something_in_it_changes(self):
+        names = [self.key()]
+        self.assertEqual(self.key(), names[0])
+        names.append(self.key(ImageVersion="2"))
+        self.formula["bottle"]["stable"]["files"]["arm64"]["sha256"] = "cc"
+        names.append(self.key())
+        self.needed["bottle"]["stable"]["files"]["arm64"]["sha256"] = "ff"
+        names.append(self.key())
+        self.cask["sha256"] = "dd"
+        names.append(self.key())
+        self.assertEqual(len(set(names)), len(names), names)
+
+    def test_what_has_no_checksum_is_never_named_twice_alike(self):
+        self.cask["sha256"] = "no_check"
+        self.assertNotEqual(self.key(), self.key())
+        self.cask["sha256"] = "bb"
+        for bottle in ({}, None, {"stable": None}, {"stable": {"files": {}}}):
+            with self.subTest(bottle=bottle):
+                self.formula["bottle"] = bottle
+                self.assertNotEqual(self.key(), self.key())
+
+    def test_no_name_when_homebrew_cannot_say_what_it_would_install(self):
+        for fails in ("deps", "--formula", "--cask"):
+            with self.subTest(fails=fails):
+                result = self.run_script("--key", brew_fails=fails)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+
+    def test_runs_on_a_ci_machine_only(self):
+        result = self.run_script(self.folder / "homebrew.tar", GITHUB_ACTIONS="")
+        self.assertEqual(result.returncode, 2)
+        self.assertFalse(self.calls.exists())
 
 
 @unittest.skipUnless(shutil.which("git"), "needs git")
