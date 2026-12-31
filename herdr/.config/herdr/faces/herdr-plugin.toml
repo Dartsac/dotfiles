@@ -6,8 +6,8 @@ description = "A little character beside every agent and workspace in the sideba
 platforms = ["macos", "linux"]
 
 # `faces.py run` is one long-lived process per server: it reads the session
-# about once a second and keeps the `face` token on every agent pane and
-# workspace current, stepping the working animation. A second copy finds the
+# about once a second and keeps the sidebar's tokens on every agent pane
+# and workspace current, stepping the working animation. A second copy finds the
 # first one's lock and exits at once, so these hooks only ever replace a copy
 # that has died. It stops by itself when the server goes away.
 [[startup]]
@@ -33,7 +33,7 @@ title = "Start the sidebar characters"
 contexts = ["global"]
 command = ["python3", "faces.py", "run"]
 
-# The Agents panel: the inbox (what is not asleep, needs-you first) or every
+# The Agents panel: the inbox (what has not settled, needs-you first) or every
 # agent. The running copy picks the choice up on its next look.
 [[actions]]
 id = "view"

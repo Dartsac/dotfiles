@@ -6,12 +6,13 @@ when ready, asleep when idle, busy (and animated) while working, waving when it
 needs you, pleased when done. A space with no agent in it shows the character
 with a blank screen. Only the character has the state's color (gray when
 empty or asleep); every line of text has its workspace's color (identity.py),
-and so does Bit, which is text.
+and so does Bit, which is text. Only an agent asleep is all gray.
 
 Ready is this plugin's own state. Herdr calls an agent idle as soon as it is
 neither working nor waiting to be seen; here it stays ready until it has gone
 fifteen minutes (`faces.py awake <minutes>`) without being given work since you
-saw it finished, and only then falls asleep.
+saw it finished, and only then falls asleep. An agent asleep is one gray line.
+A day after you saw it finished it has settled: the inbox only counts it.
 It works for every agent Herdr lists, whatever harness runs it, because it only
 reads Herdr's own state.
 
@@ -19,7 +20,7 @@ reads Herdr's own state.
     faces.py pick           choose the character in a picker (bound to prefix i)
     faces.py set <choice>   choose it from the command line: byte, wisp, bit or mixed
     faces.py awake <min>    how long an agent stays ready after you see it finished (0: never)
-    faces.py view <view>    the Agents panel: inbox (what is not asleep, needs-you first), all, or toggle
+    faces.py view <view>    the Agents panel: inbox (what has not settled, needs-you first), all, or toggle
     faces.py show           print the current choice and every character's faces
     faces.py rules          print the tokens and their color rules, as config.base.toml must have them
 
@@ -29,8 +30,12 @@ sets these tokens, which the sidebar rows show:
 
     face     line 1  the character, then the task or the workspace's name; a
                      worktree space's name is its job, its branch (space_name)
-    detail   line 2  the agent's space, and its harness unless Pi, left out
-                     when line 1 says the same; for a workspace, its branch,
+    faded    line 1  instead of face, in gray, for an agent asleep: the
+                     character, the task and how long it has rested (fade)
+    detail   line 2  the agent's space (its project, when line 1 says the
+                     space), its harness unless Pi, and how long it has been
+                     at work, waiting for you or at rest; none for an agent
+                     asleep; for a workspace, its branch,
                      ahead/behind counts and changed files, left out when that
                      is a plain main; for a worktree space, its progress or
                      "merged · remove?" (progress_text)
@@ -39,7 +44,10 @@ sets these tokens, which the sidebar rows show:
     tree1-6  then    a Pi parent's subagents, one per line, as a tree:
                      `├── <face> reviewer`, from its child1-6 tokens, and
                      their own subagents one level deeper: `│   └── <face> scout`
-    asleep   none    "yes" on the pane of an agent asleep, for the inbox's filter
+    asleep   none    "yes" on the pane of an agent asleep, "settled" a day
+                     after you saw it finished, for the inbox's filter
+    rest     none    "awake", or when an agent asleep came to rest, for the
+                     inbox's order
 
 Lines 2 and 3 are this plugin's work only so that they can start under the
 name: Herdr indents them by a fixed two cells, so each begins with blank cells
@@ -73,6 +81,7 @@ from identity import TitleColors  # noqa: E402
 PLUGIN_ID = "dotfiles.faces"
 SOURCE = "dotfiles:faces"
 TOKEN = "face"
+FADED = "faded"
 DETAIL, NOTE, ALERT = "detail", "note", "alert"
 # The dotfiles Pi reporter's children of a parent ("<state> <name>", "sub
 # <state> <name>" for a subagent's own subagent, or "more <n>"), and the tree
@@ -89,6 +98,7 @@ NEEDS_YOU = ("Waiting for you", "60s", "Failed", "not done")   # activities show
 BUSY = ("working", "blocked")             # being given work, or in the middle of it
 UNSEEN = "done"              # finished, not yet looked at: its time to sleep has not started
 AWAKE_MINUTES = 15           # an idle agent stays ready this long after you saw its last work end
+SETTLED_SECONDS = 24 * 3600  # an agent asleep leaves the inbox this long after you saw its last work end
 GIT_SECONDS = 4              # between looks at each workspace's branch and each worktree's progress
 FRAME_SECONDS = 0.4          # one animation step
 IDLE_SECONDS = 1.0           # between looks when nothing is working
@@ -138,6 +148,33 @@ def workspace_character(workspace, agents, choice):
     return character_for(choice, next((k for s, k in agents if s == status), agents[0][1])), status
 
 
+def load_times(path):
+    """The dictionary in a JSON file; empty when there is none to read."""
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_times(path, times):
+    """Replace the file in one step. One that cannot be written costs only what a restart forgets."""
+    try:
+        with open(path + ".tmp", "w") as f:
+            json.dump(times, f)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+def kept_as(agent):
+    """The name an agent's times are kept under: its pane and its terminal. A
+    new server hands out the same pane ids again, and the agent there then must
+    not have the times of the one before it."""
+    return " ".join(filter(None, (agent["pane_id"], agent.get("terminal_id"))))
+
+
 class Awake:
     """Which agents are still awake: at work, seen finished, or first seen, less than a while ago.
 
@@ -148,47 +185,89 @@ class Awake:
 
     def __init__(self, path, now=time.time):
         self.path, self.now = path, now
-        try:
-            with open(path) as f:
-                data = json.load(f)
-        except (OSError, ValueError):
-            data = {}
-        self.rested = {k: v for k, v in data.items() if isinstance(v, (int, float))} if isinstance(data, dict) else {}
+        self.rested = {k: v for k, v in load_times(path).items() if isinstance(v, (int, float))}
 
     def update(self, snapshot, seconds):
         """The panes whose agents came to rest less than `seconds` ago."""
         now = self.now()
-        rested = {a["pane_id"]: self.rested.get(a["pane_id"], now)
-                  for a in snapshot.get("agents") or [] if a.get("agent_status") not in BUSY + (UNSEEN,)}
+        resting = [a for a in snapshot.get("agents") or [] if a.get("agent_status") not in BUSY + (UNSEEN,)]
+        # The pane id alone: a file from before kept_as.
+        rested = {kept_as(a): self.rested.get(kept_as(a), self.rested.get(a["pane_id"], now)) for a in resting}
         if rested != self.rested:               # only when an agent starts, stops, arrives or leaves
             self.rested = rested
-            try:
-                with open(self.path + ".tmp", "w") as f:
-                    json.dump(rested, f)
-                os.replace(self.path + ".tmp", self.path)
-            except OSError:
-                pass
-        return frozenset(pane for pane, since in rested.items() if now - since < seconds)
+            save_times(self.path, rested)
+        return frozenset(a["pane_id"] for a in resting if now - rested[kept_as(a)] < seconds)
 
 
-ASLEEP = "asleep"   # the pane token the inbox reads: "yes" while its agent is asleep
+class Ages:
+    """How long each agent has been at work, waiting for you, or at rest.
+
+    Herdr gives no times, so the start of each is kept in a file, for a
+    restarted updater. Seeing a finished agent changes nothing: its rest began
+    when its work ended. A state Herdr does not know leaves the last one."""
+    PHASES = {"working": "work", "blocked": "wait", "idle": "rest", "done": "rest"}
+
+    def __init__(self, path, now=time.time):
+        self.path, self.now = path, now
+        self.since = {who: entry for who, entry in load_times(path).items()
+                      if isinstance(entry, list) and len(entry) == 2 and isinstance(entry[1], (int, float))}
+
+    def update(self, snapshot, rested):
+        """{pane id: seconds}. `rested` (Awake.rested) dates an agent already at rest when it is first seen here."""
+        now, since, ages = self.now(), {}, {}
+        for agent in snapshot.get("agents") or []:
+            who = kept_as(agent)
+            was = self.since.get(who)
+            phase = self.PHASES.get(agent.get("agent_status")) or (was[0] if was else "rest")
+            if was and was[0] == phase:
+                since[who] = was
+            else:
+                since[who] = [phase, now if was or phase != "rest" else rested.get(who, now)]
+            ages[agent["pane_id"]] = now - since[who][1]
+        if since != self.since:
+            self.since = since
+            save_times(self.path, since)
+        return ages
 
 
-def asleep_marks(snapshot, awake):
-    """{("pane", id): {ASLEEP: "yes" or None}}: marks each pane whose agent is
-    asleep, and clears the mark of one that is not, or has no agent any more.
+def age_text(seconds):
+    """"<1m", "12m", "3h", "11d"."""
+    minutes = int(seconds // 60)
+    if minutes < 1:
+        return "<1m"
+    if minutes < 60:
+        return "%dm" % minutes
+    return "%dh" % (minutes // 60) if minutes < 24 * 60 else "%dd" % (minutes // (24 * 60))
 
-    The value is plain: the space's color marker (identity.apply) would keep
-    the inbox's filter from matching it."""
+
+# The pane tokens the inbox reads (INBOX). ASLEEP is "yes" while its agent is
+# asleep and "settled" a day after it came to rest. REST puts the agents in
+# order, highest first: "awake", then the second at which each one asleep came
+# to rest (letters sort above digits).
+ASLEEP, REST = "asleep", "rest"
+
+
+def rest_marks(snapshot, awake, rested, now):
+    """{("pane", id): {ASLEEP: ..., REST: ...}}: the marks of each agent, and
+    those to clear on a pane that has no agent any more.
+
+    The values are plain: the space's color marker (identity.apply) would keep
+    the inbox's filter from matching them."""
     out = {}
     for agent in snapshot.get("agents") or []:
-        asleep = status_of(agent, awake) == "idle"
-        if asleep or ASLEEP in (agent.get("tokens") or {}):
-            out[("pane", agent["pane_id"])] = {ASLEEP: "yes" if asleep else None}
+        asleep, rest = None, "awake"
+        if status_of(agent, awake) == "idle":
+            since = rested[kept_as(agent)]
+            asleep, rest = "settled" if now - since >= SETTLED_SECONDS else "yes", "%010d" % since
+        out[("pane", agent["pane_id"])] = wanted_or_set(agent.get("tokens") or {}, {ASLEEP: asleep, REST: rest})
     for pane in snapshot.get("panes") or []:
-        if ASLEEP in (pane.get("tokens") or {}) and ("pane", pane["pane_id"]) not in out:
-            out[("pane", pane["pane_id"])] = {ASLEEP: None}
-    return out
+        out.setdefault(("pane", pane["pane_id"]), wanted_or_set(pane.get("tokens") or {}, {ASLEEP: None, REST: None}))
+    return {key: marks for key, marks in out.items() if marks}
+
+
+def wanted_or_set(have, want):
+    """The tokens of `want` to report: those with a text, and those to clear because they are set."""
+    return {token: text for token, text in want.items() if text is not None or token in have}
 
 
 WORKTREE_BRANCH_PREFIX = "worktree/"   # before the branch name of a worktree Herdr names itself
@@ -200,20 +279,44 @@ def linked_checkout(workspace):
     return worktree.get("checkout_path") if worktree.get("is_linked_worktree") else None
 
 
-def space_name(workspace, git_line):
-    """The name on a space's line 1. A worktree space is named after its job,
+def first_folder(workspace, snapshot):
+    """The folder of a workspace's first pane that has one."""
+    for pane in snapshot.get("panes") or []:
+        if pane.get("workspace_id") == workspace["workspace_id"] and (pane.get("cwd") or pane.get("foreground_cwd")):
+            return pane.get("cwd") or pane.get("foreground_cwd")
+    return None
+
+
+def space_name(workspace, snapshot, git_line):
+    """A space's own name. A worktree space is named after its job,
     its branch, after the area the project picker made it for unless the name
     already starts with it (`herdr/silver-cloud`, `herdr-sidebar`)."""
     label = workspace.get("label") or ""
     checkout = linked_checkout(workspace)
-    # Herdr labels a worktree space after its checkout's folder; any other label is the owner's own.
-    if not checkout or label != os.path.basename(checkout.rstrip("/")):
+    # Herdr labels a worktree space after its checkout's folder, or its first pane's
+    # once that is another one; any other label is the owner's own.
+    if not checkout or label not in [os.path.basename(folder.rstrip("/")) for folder in (checkout, first_folder(workspace, snapshot) or checkout)]:
         return label
     job = branch_of(git_line(checkout)).removeprefix(WORKTREE_BRANCH_PREFIX) or label
     area = (workspace.get("tokens") or {}).get("area")
     if not area or job == area or job.startswith((area + "-", area + "/")):
         return job
     return f"{area}/{job}"
+
+
+def space_names(snapshot, git_line):
+    """{workspace id: the name on its line 1}: its own name, numbered from the
+    second space with that name on (`repos`, `repos 2`)."""
+    workspaces = snapshot.get("workspaces") or []
+    own = {w["workspace_id"]: space_name(w, snapshot, git_line) for w in workspaces}
+    names = {}
+    for workspace, name in own.items():
+        shown, number = name, 1
+        while shown in names.values() or number > 1 and shown in own.values():
+            number += 1
+            shown = "%s %d" % (name, number)
+        names[workspace] = shown
+    return names
 
 
 def tab_labels(snapshot):
@@ -241,12 +344,12 @@ def wanted(snapshot, choice, frame, awake=frozenset(), git_line=lambda folder: N
     for pane in snapshot.get("panes") or []:
         if TOKEN in (pane.get("tokens") or {}) and ("pane", pane["pane_id"]) not in want:
             want[("pane", pane["pane_id"])] = None
-    by_workspace = agents_by_workspace(snapshot, awake)
+    by_workspace, names = agents_by_workspace(snapshot, awake), space_names(snapshot, git_line)
     for workspace in snapshot.get("workspaces") or []:
         agents = by_workspace.get(workspace["workspace_id"])
         character, which = workspace_character(workspace, agents, choice)
         # Use the agent frame clock so the working face moves in both panels.
-        want[("workspace", workspace["workspace_id"])] = fit(face(character, which, frame), space_name(workspace, git_line))
+        want[("workspace", workspace["workspace_id"])] = fit(face(character, which, frame), names[workspace["workspace_id"]])
         working = working or which == "working"
     return want, working
 
@@ -254,12 +357,7 @@ def wanted(snapshot, choice, frame, awake=frozenset(), git_line=lambda folder: N
 def folder_of(workspace, snapshot):
     """Where a workspace's repository is looked for: a worktree space's checkout, else its project, else its first pane's folder."""
     folder = linked_checkout(workspace) or (workspace.get("tokens") or {}).get("project_path")
-    if folder:
-        return folder
-    for pane in snapshot.get("panes") or []:
-        if pane.get("workspace_id") == workspace["workspace_id"] and (pane.get("cwd") or pane.get("foreground_cwd")):
-            return pane.get("cwd") or pane.get("foreground_cwd")
-    return None
+    return folder or first_folder(workspace, snapshot)
 
 
 def progress_text(progress, changes):
@@ -272,12 +370,11 @@ def progress_text(progress, changes):
     return "↑%d" % ahead if ahead else None
 
 
-def space_and_folder(agent, workspace, git_line):
-    """An agent's space, named as on the space's own line 1, and the first
+def space_and_folder(agent, workspace, label):
+    """An agent's space, its name `label` as on the space's own line 1, and the first
     folder below the space's project folder that the agent works in
     (`dotfiles/herdr`): the space alone at the project folder, outside it, or
     in a space with no project folder."""
-    label = space_name(workspace, git_line) if workspace else ""
     project = (workspace.get("tokens") or {}).get("project_path")
     folder = agent.get("foreground_cwd") or agent.get("cwd")
     if not (label and project and folder):
@@ -288,11 +385,12 @@ def space_and_folder(agent, workspace, git_line):
     return f"{label}/{folder[len(project) + 1:].split(os.sep)[0]}"
 
 
-def described(snapshot, choice, git_line, awake=frozenset(), progress_of=lambda checkout: None):
+def described(snapshot, choice, git_line, awake=frozenset(), progress_of=lambda checkout: None, ages=None):
     """{("pane"|"workspace", id): {"detail": text or None, "note": text or None, "alert": text or None}}: lines 2 and 3.
 
-    Line 2 of an agent is its space and harness (space_and_folder), unless
-    line 1 says that already. Line 2 of a space is its branch (`git_line`
+    Line 2 of an agent is its space (space_and_folder), or when line 1 says that
+    already its worktree space's project; then its harness, and its age from
+    `ages` (Ages.update). Line 2 of a space is its branch (`git_line`
     gives a folder's), then its changed files. A worktree space has its progress in place of the branch
     (`progress_of` gives a checkout's worktree_progress), once that is read.
     Line 3 is the activity: `alert` when it needs you, otherwise `note`.
@@ -301,27 +399,26 @@ def described(snapshot, choice, git_line, awake=frozenset(), progress_of=lambda 
     def under(character, text):
         return (indent(character) + text)[:VALUE_LIMIT].rstrip() if text else None
 
-    def lines(have, **want):
-        return {token: text for token, text in want.items() if text is not None or token in have}
-
     workspaces = {w["workspace_id"]: w for w in snapshot.get("workspaces") or []}
-    tabs = tab_labels(snapshot)
+    tabs, names = tab_labels(snapshot), space_names(snapshot, git_line)
     out = {}
     for agent in snapshot.get("agents") or []:
         tokens, kind = agent.get("tokens") or {}, agent.get("agent") or ""
         character = character_for(choice, kind)
-        where = " · ".join(part for part in (space_and_folder(agent, workspaces.get(agent.get("workspace_id"), {}), git_line),
-                                              "" if kind == USUAL_HARNESS else kind) if part)
-        if where == agent_name(agent, tabs):
-            where = ""                                          # line 1 says it already
+        workspace = workspaces.get(agent.get("workspace_id"), {})
+        where = space_and_folder(agent, workspace, names.get(agent.get("workspace_id"), ""))
+        if where == agent_name(agent, tabs):                    # line 1 says it already
+            where = workspace["worktree"].get("repo_name") if linked_checkout(workspace) else ""
+        age = age_text(ages[agent["pane_id"]]) if ages else ""
+        where = " · ".join(part for part in (where, "" if kind == USUAL_HARNESS else kind, age) if part)
         activity = tokens.get("activity") or ""
         activity = under(character, "" if activity in QUIET else activity)
         urgent = bool(activity) and any(words in activity for words in NEEDS_YOU)
-        out[("pane", agent["pane_id"])] = lines(tokens, detail=under(character, where),
-                                               note=None if urgent else activity, alert=activity if urgent else None)
+        out[("pane", agent["pane_id"])] = wanted_or_set(tokens, {
+            DETAIL: under(character, where), NOTE: None if urgent else activity, ALERT: activity if urgent else None})
     for pane in snapshot.get("panes") or []:
         if ("pane", pane["pane_id"]) not in out:                 # no agent here any more
-            out[("pane", pane["pane_id"])] = lines(pane.get("tokens") or {}, detail=None, note=None, alert=None)
+            out[("pane", pane["pane_id"])] = wanted_or_set(pane.get("tokens") or {}, {DETAIL: None, NOTE: None, ALERT: None})
     by_workspace = agents_by_workspace(snapshot, awake)
     for workspace in snapshot.get("workspaces") or []:
         tokens = workspace.get("tokens") or {}
@@ -336,8 +433,26 @@ def described(snapshot, choice, git_line, awake=frozenset(), progress_of=lambda 
         git = " · ".join(part for part in (first, changes) if part)
         if git == MAIN_BRANCH:
             git = ""                                            # nothing to act on
-        out[("workspace", workspace["workspace_id"])] = lines(tokens, detail=under(character, git))
+        out[("workspace", workspace["workspace_id"])] = wanted_or_set(tokens, {DETAIL: under(character, git)})
     return {key: value for key, value in out.items() if value}
+
+
+def fade(snapshot, want, awake, ages):
+    """Make each agent asleep one gray line, in `want` ({key: {token: text}}, every line set).
+
+    FADED takes the place of line 1, with the age, and line 2 and the subagents
+    go. A line 3 stays: it has something to say. Any other pane loses a FADED it has."""
+    asleep = {agent["pane_id"] for agent in snapshot.get("agents") or [] if status_of(agent, awake) == "idle"}
+    for entry in (snapshot.get("agents") or []) + (snapshot.get("panes") or []):
+        pane, have = entry["pane_id"], entry.get("tokens") or {}
+        lines = want.setdefault(("pane", pane), {})
+        if pane not in asleep:
+            lines.update(wanted_or_set(have, {FADED: None}))
+        elif lines.get(TOKEN):
+            lines[FADED] = "%s · %s" % (lines[TOKEN], age_text(ages[pane]))
+            for token in (TOKEN, DETAIL) + TREE:
+                lines.pop(token, None)
+            lines.update(wanted_or_set(have, dict.fromkeys((TOKEN, DETAIL) + TREE)))
 
 
 def depth_of(row):
@@ -559,22 +674,36 @@ def write_minutes(config_dir, text):
     write_setting(config_dir, "awake-minutes", "%g\n" % minutes)
 
 
-# The Agents panel: an inbox (every agent that is not asleep, needs-you first)
-# or Herdr's own list of all of them, grouped by space ([ui] agent_panel_sort).
-# Herdr's "idle" is an agent at rest whose end you have seen; one you have not
-# seen is "done". Herdr knows nothing of ready, so the inbox leaves out an idle
-# agent only once its pane carries the ASLEEP mark (asleep_marks). Herdr keeps
-# a view until its server exits, so `run` sets it again on a new server.
+# The Agents panel: an inbox (every agent that has not settled, needs-you
+# first) or Herdr's own list of all of them, grouped by space ([ui]
+# agent_panel_sort). Herdr's "idle" is an agent at rest whose end you have
+# seen; one you have not seen is "done". Herdr knows nothing of ready, asleep or
+# settled, so the inbox reads them from the marks on each pane (rest_marks).
+# Herdr keeps a view until its server exits, so `run` sets it again on a new
+# server.
 VIEWS = ("inbox", "all")
 VIEW_SOURCE = "plugin:" + PLUGIN_ID
 INBOX = {
-    "source": VIEW_SOURCE, "label": "inbox",
+    "source": VIEW_SOURCE,
     "filter": {"op": "not", "filter": {"op": "all", "filters": [
         {"op": "eq", "field": "status", "value": "idle"},
-        {"op": "eq", "field": {"token": "asleep"}, "value": "yes"}]}},
-    "sort": [{"field": "attention", "order": "desc"}, {"field": "workspace_order", "order": "asc"},
-             {"field": "pane_order", "order": "asc"}],
+        {"op": "eq", "field": {"token": ASLEEP}, "value": "settled"}]}},
+    "sort": [{"field": {"token": REST}, "order": "desc"}, {"field": "attention", "order": "desc"},
+             {"field": "workspace_order", "order": "asc"}, {"field": "pane_order", "order": "asc"}],
 }
+
+
+def panel_label(snapshot, awake):
+    """The inbox's header: how many agents are in the most pressing state there
+    is, and how many are asleep, the settled ones too. Two counts fit beside
+    "agents" in the sidebar's default width; the list shows the others."""
+    states = [status_of(agent, awake) for agent in snapshot.get("agents") or []]
+    count = {state: states.count(state) for state in STATES}
+    pressing = (("blocked", "needs you" if count["blocked"] == 1 else "need you"), ("done", "done"), ("working", "working"))
+    parts = ["%d %s" % (count[state], words) for state, words in pressing if count[state]][:1]
+    if count["idle"]:
+        parts.append("%d asleep" % count["idle"])
+    return " · ".join(parts) or "inbox"
 
 
 def read_view(config_dir):
@@ -598,10 +727,10 @@ def write_view(config_dir, view):
     os.replace(tmp, os.path.join(config_dir, "agents-view"))
 
 
-def show_view(socket_path, view):
-    """Make the Agents panel the inbox, or hand it back to Herdr's own order."""
+def show_view(socket_path, view, label):
+    """Make the Agents panel the inbox, `label` in its header, or hand it back to Herdr's own order."""
     if view == "inbox":
-        call(socket_path, "agent.view.set", INBOX)
+        call(socket_path, "agent.view.set", dict(INBOX, label=label))
     else:
         call(socket_path, "agent.view.clear", {"source": VIEW_SOURCE})
 
@@ -653,6 +782,7 @@ def keep_current(socket_path, config, state_dir, sleep, clock, git, now=time.tim
     session = session_key(socket_path)
     colors = TitleColors(os.path.join(config, "workspace-colors-%s.json" % session))
     awake = Awake(os.path.join(state_dir, "awake-%s.json" % session), now)
+    since = Ages(os.path.join(state_dir, "since-%s.json" % session), now)
     renewed = {kind: clock() for kind in REFRESH_SECONDS}
     while True:
         started = clock()
@@ -672,29 +802,33 @@ def keep_current(socket_path, config, state_dir, sleep, clock, git, now=time.tim
             sleep(IDLE_SECONDS)
             continue
         choice, view = read_choice(config), read_view(config)
-        if view != shown_view:
+        up = awake.update(snapshot, read_minutes(config) * 60)
+        ages = since.update(snapshot, awake.rested)
+        label = panel_label(snapshot, up) if view == "inbox" else None
+        if (view, label) != shown_view:
             try:
-                show_view(socket_path, view)
-                shown_view = view
+                show_view(socket_path, view, label)
+                shown_view = (view, label)
             except (OSError, ValueError, HerdrError) as error:
                 log(state_dir, "could not set the agents panel to %s: %s" % (view, error))
-        up = awake.update(snapshot, read_minutes(config) * 60)
         faces, working = wanted(snapshot, choice, frame, up, git.line)
         workspaces = snapshot.get("workspaces") or []
         git.watch(filter(None, (folder_of(w, snapshot) for w in workspaces)), filter(None, map(linked_checkout, workspaces)))
         want = {key: {TOKEN: text} for key, text in faces.items()}
         branches, children_working = trees(snapshot, choice, frame)
         working = working or children_working
-        for key, lines in list(described(snapshot, choice, git.line, up, git.progress).items()) + list(branches.items()):
+        for key, lines in list(described(snapshot, choice, git.line, up, git.progress, ages).items()) + list(branches.items()):
             want.setdefault(key, {}).update(lines)
+        fade(snapshot, want, up, ages)
         want = identity.apply(snapshot, want, colors.assign(workspaces))
-        for key, mark in asleep_marks(snapshot, up).items():
-            want.setdefault(key, {}).update(mark)
+        for key, marks in rest_marks(snapshot, up, awake.rested, now()).items():
+            want.setdefault(key, {}).update(marks)
         due = {kind for kind, since in renewed.items() if clock() - since >= REFRESH_SECONDS[kind]}   # renew before the deadline
         for kind in due:
             renewed[kind] = clock()
         for key, tokens in want.items():
-            have = sent.get(key, {})
+            # Not a token that is neither wanted nor to be cleared: its pane has lost it, so it may be sent again.
+            have = sent[key] = {token: text for token, text in sent.get(key, {}).items() if token in tokens}
             changed = {token: text for token, text in tokens.items()
                        if token not in have or have[token] != text or (key[0] in due and text is not None)}
             if not changed:
@@ -782,7 +916,8 @@ def main(argv):
         print("agents panel: %s" % read_view(config_dir()))
         return 0
     if command == "rules":
-        # The same workspace color on every line; Spaces has the first two.
+        # The same workspace color on every line; Spaces has the first two. The gray
+        # line of an agent asleep (FADED) has one color and no rules.
         print("\n\n".join(identity.rules(token) for token in ("$face", "$detail", "$note", "$alert") + tuple("$" + t for t in TREE)))
         return 0
     raise SystemExit(__doc__)

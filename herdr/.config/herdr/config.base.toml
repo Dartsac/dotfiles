@@ -96,7 +96,8 @@ remove_worktree = "prefix+shift+w"
 goto = "prefix+f"
 # Step through the Agents sidebar in its order. prefix Shift-i switches it
 # between all agents, grouped by space as [ui] sorts them, and the inbox (the
-# faces plugin's default): the agents that are not asleep, needs-you first.
+# faces plugin's default): needs-you first, without agents that finished over a
+# day ago.
 next_agent = "prefix+a"
 previous_agent = "prefix+shift+a"
 open_notification_target = "prefix+shift+o"
@@ -231,13 +232,14 @@ status_indicators = "symbols"
 
 # Both panels use one entry shape, so they read as one list:
 #   line 1  a little character showing the state, then the name you scan for
-#   line 2  where it is, at normal weight, starting under the name; left out
-#           when line 1 says it already, or a space is on a plain main
+#   line 2  where it is and for how long, at normal weight, starting under the
+#           name; left out for an agent asleep and a space on a plain main
 #   line 3  only for something to act on, also under the name
 # and no gap between entries: an entry is often one line.
 #
 # All three lines are tokens that the faces plugin in this directory keeps
-# current for every agent pane and workspace ($face, $detail, $note or $alert). Herdr
+# current for every agent pane and workspace ($face or $faded, $detail, $note
+# or $alert). Herdr
 # cannot do it alone: it puts its " · " divider after every token except its
 # own status mark, so character and name must be one token; and it starts
 # lines 2 and 3 a fixed two cells in, so they carry their own blank cells to
@@ -251,7 +253,7 @@ status_indicators = "symbols"
 #   Ready is the plugin's own state: idle in Herdr's terms, but seen finished
 #   within the last fifteen minutes (`faces.py awake <minutes>`). Then it sleeps.
 #   All the text of a space and of its agents has that workspace's color, so
-#   an agent is matched to its space at a glance.
+#   an agent is matched to its space at a glance. Only an agent asleep is gray.
 # Fifteen Dracula PRO colors and mixes identify workspaces, none of them a
 # state color. They are handed out in order: one per hue family first (violet,
 # blue, orange, green, pink, cream), then lighter versions, then look-alikes
@@ -265,7 +267,8 @@ status_indicators = "symbols"
 # `faces.py rules` prints the token definitions; tests check they match.
 #
 # Nothing uses the terminal's dim attribute, which Ghostty draws at half
-# opacity. Line 1 is bold, the others are the same hue at normal weight.
+# opacity. Line 1 is bold, the others are the same hue at normal weight; the one
+# line of an agent asleep is gray, at normal weight.
 [ui.sidebar.spaces]
 row_gap = 0
 rows = [
@@ -309,7 +312,10 @@ rows = [
 
 [ui.sidebar.agents]
 row_gap = 0
-# One layout for every agent, whatever harness runs it. Line 3 is the activity
+# One layout for every agent, whatever harness runs it. An agent asleep has
+# $faded in place of $face, and no line 2: its character, name and how long it
+# has rested, in the character's gray, so that the agents awake stand out.
+# Line 3 is the activity
 # that the dotfiles Pi reporter sets, passed on by the faces plugin only when
 # it says more than the face does: as $alert, in bold, when it needs you, and
 # otherwise as $note. Only one of the two is ever set, and Herdr leaves out a
@@ -338,6 +344,7 @@ rows = [
     { starts_with = "\u2060\u2060", fg = "{{blue+cyan:50}}" },
     { starts_with = "\u2060", fg = "{{blue+bright_white:33}}" },
   ] }],
+  [{ token = "$faded", fg = "{{dim_white}}", bold = false, dim = false }],
   [{ token = "$detail", fg = "{{comment+foreground:55}}", bold = false, dim = false, rules = [
     { starts_with = "\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060", fg = "{{green+dim_black:33}}" },
     { starts_with = "\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060\u2060", fg = "{{bright_blue+blue:33}}" },

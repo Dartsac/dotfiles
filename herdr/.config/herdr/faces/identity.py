@@ -1,7 +1,8 @@
 """Give a space and its agents one color: every line of text they show.
 
 Only the character keeps its state color, which its font paints (Bit, made of
-ordinary text, takes the workspace color too).
+ordinary text, takes the workspace color too). The one line of an agent asleep
+is gray: its token (faces.FADED) has no rules here.
 
 Herdr styles a whole metadata token. A prefix of invisible word joiners lets
 its rules choose the workspace hue without a visible label, extra cell or
