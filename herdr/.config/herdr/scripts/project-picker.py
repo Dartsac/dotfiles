@@ -154,7 +154,7 @@ def ask_job_name(area):
     if found.returncode not in (0, 1):            # 1: nothing to match, the query printed; 130: Esc
         return None
     branch = job_branch(found.stdout.split("\n")[0])
-    return "" if branch == area else branch      # the area alone names no job
+    return "" if branch == job_branch(area) else branch  # the area alone names no job
 
 
 def job_checked_out(branch, checkout, binary):
