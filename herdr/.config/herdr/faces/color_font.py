@@ -35,15 +35,6 @@ STYLES = ("Regular", "Bold", "Italic", "BoldItalic")
 PIXEL_SIZES = tuple(range(8, 97)) + (104, 112, 120, 128, 144, 160, 192)
 
 
-def resolve(name, palette):
-    if "+" not in name:
-        return palette[name]
-    first, rest = name.split("+")
-    second, percent = rest.split(":")
-    a, b = (bytes.fromhex(palette[n][1:]) for n in (first, second))
-    return "#" + "".join("%02x" % round(x + (y - x) * int(percent) / 100) for x, y in zip(a, b))
-
-
 def nearest(value):
     """Ghostty/Zig rounds halves away from zero, unlike Python's round."""
     return math.floor(value + 0.5)
@@ -53,9 +44,7 @@ def cell(font, ppem):
     upm = font["head"].unitsPerEm
     face_width = font["hmtx"]["space"][0] * ppem / upm
     face_height = (font["hhea"].ascent - font["hhea"].descent + font["hhea"].lineGap) * ppem / upm
-    width, height = nearest(face_width), nearest(face_height)
-    baseline = nearest(-font["hhea"].descent * ppem / upm - (height - face_height) / 2)
-    return width, height, baseline
+    return nearest(face_width), nearest(face_height)
 
 
 @lru_cache(maxsize=16_384)
@@ -115,13 +104,13 @@ def colored_font(source, palette):
     font["sbix"] = newTable("sbix")
     font["sbix"].strikes = {}
     for ppem in PIXEL_SIZES:
-        width, height, baseline = cell(font, ppem)
+        width, height = cell(font, ppem)
         strike = Strike(ppem=ppem, resolution=72)
         for name in font.getGlyphOrder():
             if name in (".notdef", "space"):
                 continue
             state = name.split(".")[1]
-            color = resolve(COLORS["working" if state.startswith("work") else state], palette)
+            color = palette[COLORS["working" if state.startswith("work") else state]]
             strike.glyphs[name] = Glyph(glyphName=name, originOffsetX=0, originOffsetY=0,
                                        graphicType="png ", imageData=bitmap(name, width, height, color))
         font["sbix"].strikes[ppem] = strike
