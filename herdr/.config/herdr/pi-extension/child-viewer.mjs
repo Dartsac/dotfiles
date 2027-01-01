@@ -156,6 +156,11 @@ export class CloseGuard {
   reset() { this.armedUntil = 0; }
 }
 
+// A typed line as pi-subagents' submitInspectorControl takes it. It reads a bare
+// "stop", "status", "steer ..." or "reply ..." as a command, so a message is
+// always sent as an explicit steer.
+export const controlLine = line => line === "/stop" ? "stop" : `steer ${line}`;
+
 function readJson(file) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return undefined; } }
 const importFile = file => import(pathToFileURL(file).href);
 
@@ -259,7 +264,7 @@ async function main() {
     editor.setText("");
     if (!line) return;
     editor.addToHistory?.(line);
-    try { setNotice(control.submitInspectorControl(controlOptions, line === "/stop" ? "stop" : line)); }
+    try { setNotice(control.submitInspectorControl(controlOptions, controlLine(line))); }
     catch (error) { setNotice(`Not sent: ${error instanceof Error ? error.message : String(error)}`); }
     ui.requestRender();
   };
