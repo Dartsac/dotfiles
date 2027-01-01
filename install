@@ -202,8 +202,9 @@ def main(args):
         return 2
     failed = [name for name in names if not stow(name, known[name])]
     for name in names:
-        report_missing(name, known[name])
-        report_overridden(name, known[name])
+        if name not in failed:
+            report_missing(name, known[name])
+            report_overridden(name, known[name])
     return 1 if failed else 0
 
 

@@ -237,6 +237,20 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(mine.is_symlink())
         self.assertEqual(mine.read_text(), "mine\n")
 
+    def test_reports_nothing_of_a_package_stow_refused_and_reports_the_others(self):
+        self.package("alpha", {".config/alpha/alpharc": ""}, dependencies=[dependency("alpha-tool")],
+                     overridden_by={".alpharc": [PLATFORM]})
+        self.package("beta", {".config/beta/rc": ""}, dependencies=[dependency("beta-tool")])
+        (self.home / ".config/alpha").mkdir(parents=True)
+        for mine in (".config/alpha/alpharc", ".alpharc"):
+            (self.home / mine).write_text("mine\n")
+
+        result = self.install("alpha", "beta")
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("beta-tool", result.stdout)
+        self.assertNotIn("alpha", result.stdout)
+
     def test_says_how_to_get_stow_when_it_is_missing(self):
         self.package("alpha", {".config/alpha/alpharc": ""})
         self.path = os.pathsep.join([str(self.tools), "/usr/bin", "/bin"])
