@@ -33,12 +33,14 @@ def install(agent_dir, extension):
         if settings.exists():
             backup = settings.with_name(f"settings.json.before-herdr-supervision-{datetime.now():%Y%m%d-%H%M%S-%f}")
             shutil.copy2(settings, backup)
-        fd, temporary = tempfile.mkstemp(dir=agent_dir, prefix=".settings-herdr-", text=True)
+        # Stow links this one file into the repository: write the file, not over the link.
+        target = settings.resolve()
+        fd, temporary = tempfile.mkstemp(dir=target.parent, prefix=".settings-herdr-", text=True)
         try:
             with os.fdopen(fd, "w") as handle:
                 json.dump(data, handle, indent=2)
                 handle.write("\n")
-            os.replace(temporary, settings)
+            os.replace(temporary, target)
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
