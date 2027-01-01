@@ -71,7 +71,7 @@ return {
 			desc = "Help tags",
 		},
 		{
-			"<Esc>O5F",
+			"<C-S-f>",
 			function()
 				require("config.telescope.multigrep")()
 			end,

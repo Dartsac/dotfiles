@@ -58,8 +58,9 @@ quick-terminal-screen = mouse
 quick-terminal-position = bottom
 quick-terminal-animation-duration = 0.2
 
-# for ctrl+F that I use for telescope multi grep in nvim
-keybind = ctrl+shift+f=esc:O5F
+# Ctrl-Shift-F opens Neovim's multi grep. An explicit CSI-u key sequence, which
+# Herdr and tmux pass on as one key.
+keybind = ctrl+shift+f=text:\x1b[102;6u
 
 # mac keybinds - basics
 keybind = super+c=copy_to_clipboard
