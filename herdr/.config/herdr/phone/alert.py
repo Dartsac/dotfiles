@@ -14,8 +14,9 @@ Each finish and each question is pushed once, as the away alert does
 (away-alert/away-alert.sh): a finish by its completion number, a question by
 the attention id the Pi reporter gives it, else by its state change number. One
 that does not get through is tried again for about three minutes, while it still
-holds and you are still away. A push carries the agent, its workspace and its
-activity: never what is on its screen.
+holds and you are still away: twice on the phone, when the service took it and
+its answer was lost. A push carries the agent, its workspace and its activity:
+never what is on its screen.
 """
 import json
 import os
@@ -128,10 +129,13 @@ def send(config, title, message, link=None, urgent=False, urlopen=None):
         "Content-Type": "application/json", "User-Agent": USER_AGENT, **headers})
     secret = config.get("token") or "\0"
     try:
-        with urlopen(req, timeout=15) as response:
-            response.read()
+        with urlopen(req, timeout=15):
+            pass  # its status is the answer: reading on could time out after the push was accepted
     except urllib.error.HTTPError as error:
-        detail = error.read(300).decode("utf-8", "replace").strip().replace(secret, "<token>")
+        try:
+            detail = error.read(300).decode("utf-8", "replace").strip().replace(secret, "<token>")
+        except OSError:
+            detail = ""
         kind = Undelivered if error.code == 429 or error.code >= 500 else PushError
         raise kind(f"{config['service']} refused the push: HTTP {error.code} {detail}") from None
     except (urllib.error.URLError, OSError) as error:
