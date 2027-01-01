@@ -53,14 +53,32 @@ fish_add_path --path ~/.local/bin
 
 # On macOS a login fish, which tmux and herdr start in each pane, puts the
 # system's folders (/etc/paths, /etc/paths.d) ahead of the PATH it inherits, so
-# Apple's git and python3 would win over Homebrew's and a virtualenv's. Moved
-# back behind it, they leave PATH in the order of the shell around the pane.
+# Apple's git and python3 would win over Homebrew's and a virtualenv's. Put
+# them back behind the last of the folders that Homebrew's setup and the lines
+# above put first. What PATH holds after those was behind the system's too: a
+# project's own tools (direnv's `use project_bins`), which must not stand in
+# for a real command.
 if status is-login; and test -x /usr/libexec/path_helper
     set -l system_paths
     for file in /etc/paths /etc/paths.d/*
         set -a system_paths (string split --no-empty : <?$file)
     end
-    fish_add_path --path --append --move $system_paths
+    set -l first $HOMEBREW_PREFIX/bin $HOMEBREW_PREFIX/sbin ~/bin ~/.local/bin
+    set -l system
+    set -l ahead
+    set -l behind
+    for folder in $PATH
+        if contains -- $folder $system_paths
+            set -a system $folder
+        else
+            set -a behind $folder
+            contains -- $folder $first; or continue
+        end
+        # A folder ahead of one of these stays ahead of the system's.
+        set -a ahead $behind
+        set behind
+    end
+    set PATH $ahead $system $behind
 end
 
 # prompt_pwd shortens each parent folder to one letter.
