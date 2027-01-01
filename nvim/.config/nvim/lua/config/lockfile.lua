@@ -47,19 +47,34 @@ function M.commit(path)
 	return "committed"
 end
 
+local function commit_after_write()
+	if vim.g.commit_lazy_lockfile == true then
+		vim.defer_fn(function()
+			M.commit(require("lazy.core.config").options.lockfile)
+		end, WRITE_DELAY_MS)
+	end
+end
+
+--- Call before lazy.nvim's setup(), which installs missing plugins itself.
 function M.setup()
 	vim.api.nvim_create_autocmd("User", {
 		pattern = EVENTS,
 		group = vim.api.nvim_create_augroup("lockfile_commit", { clear = true }),
 		callback = function()
-			-- Asked when lazy.nvim fires, as the local override loads after this.
 			-- Test sessions point lazy.nvim at a throwaway lockfile; leave git alone.
-			if vim.g.commit_lazy_lockfile ~= true or vim.env.NVIM_LAZY_LOCKFILE then
+			if vim.env.NVIM_LAZY_LOCKFILE then
 				return
 			end
-			vim.defer_fn(function()
-				M.commit(require("lazy.core.config").options.lockfile)
-			end, WRITE_DELAY_MS)
+			if vim.v.vim_did_enter == 1 then
+				return commit_after_write()
+			end
+			-- Installed during startup: the local override, which asks for the
+			-- commit, has not loaded yet. Once, however many rounds installed.
+			vim.api.nvim_create_autocmd("VimEnter", {
+				group = vim.api.nvim_create_augroup("lockfile_commit_startup", { clear = true }),
+				once = true,
+				callback = commit_after_write,
+			})
 		end,
 	})
 end

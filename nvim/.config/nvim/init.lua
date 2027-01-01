@@ -7,9 +7,9 @@ vim.g.loaded_matchparen = 1
 
 require("config.options")
 require("config.autocommands")
-require("config.lazy") -- also applies the colorscheme (plugins/colorscheme.lua)
-require("config.colorscheme").ensure()
 require("config.lockfile").setup() -- commits lazy-lock.json after plugin updates, where lua/config/local.lua asks
+require("config.lazy") -- installs missing plugins; also applies the colorscheme (plugins/colorscheme.lua)
+require("config.colorscheme").ensure()
 require("config.attach")
 require("config.keymaps")
 
