@@ -1,7 +1,7 @@
 // A parent's subagents, read from pi-subagents' files and the parent's tool
 // events, for the sidebar tree under the parent (treeTokens, faces.py), and
-// background subagents as Herdr tabs: one read-only pi-subagents viewer per
-// child while it runs. The tab is not a Herdr agent.
+// background subagents as Herdr tabs: one viewer (child-viewer.mjs, which can
+// also steer and stop it) per child while it runs. The tab is not a Herdr agent.
 import fs from "node:fs";
 import path from "node:path";
 import { clean } from "./supervision.mjs";
