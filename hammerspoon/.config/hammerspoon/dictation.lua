@@ -474,7 +474,8 @@ local function copyItems(from, to)
 end
 
 local function saveClipboard()
-	local saved = { item = hs.pasteboard.readAllData() }
+	local saved = { changes = hs.pasteboard.changeCount() } -- counted first: a later copy is not in it
+	saved.item = hs.pasteboard.readAllData()
 	if #hs.pasteboard.allContentTypes() > 1 then
 		saved.backup = hs.pasteboard.uniquePasteboard()
 		saved.backedUp = copyItems(CLIPBOARD, saved.backup)
@@ -493,9 +494,10 @@ end
 local PASTE_RESTORE_SECS = 0.5
 
 local function pasteText(text, saved)
-	if saved.backup and not saved.backedUp then
-		-- A paste would cost the clipboard its items, so type the text. A typed
-		-- line break would be Return, which sends a message or runs a command.
+	if (saved.backup and not saved.backedUp) or hs.pasteboard.changeCount() ~= saved.changes then
+		-- The clipboard could not be saved, or something was copied since: a paste
+		-- would lose it, so type the text. A typed line break would be Return,
+		-- which sends a message or runs a command.
 		dropBackup(saved)
 		hs.eventtap.keyStrokes((text:gsub("%s*\n%s*", " ")))
 		return

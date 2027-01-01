@@ -139,10 +139,12 @@ shows the microphone's level and where the text will go: the app and window, or
 NO TEXT FIELD. When you stop, the recording goes to Deepgram's Nova-3 model,
 with long pauses shortened, and the transcript is pasted into the focused text
 field; the clipboard is restored afterwards. If that app's text field is no
-longer focused by then, the transcript stays on the clipboard instead. With no
-text field focused, nothing is sent: the recording stays on disk, and Shift
-with the same key transcribes it to the clipboard. A recording whose
-transcription fails stays there too. A minute of silence stops it.
+longer focused by then, the transcript stays on the clipboard instead. If the
+clipboard cannot be saved, or changes at that moment, the transcript is typed
+into the field, with spaces for line breaks. With no text field focused,
+nothing is sent: the recording stays on disk, and Shift with the same key
+transcribes it to the clipboard. A recording whose transcription fails stays
+there too. A minute of silence stops it.
 
 It needs:
 
