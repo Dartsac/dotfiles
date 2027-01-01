@@ -283,11 +283,10 @@ def still_running(pid, home):
         found |= children
 
 
-def run(args, env, cwd, what, reports=None, timeout=RUN_TIMEOUT):
-    """Run a command; fail on a non-zero exit or any error output, or when it
-    runs longer than `timeout` seconds, naming what is still running then. A
-    tool that reports its normal progress as error output names those lines
-    in `reports`."""
+def run_to_end(args, env, cwd, what, timeout):
+    """Run a command; fail when it runs longer than `timeout` seconds, naming
+    what is still running then. Return its exit status, its output and its
+    error output."""
     with subprocess.Popen(args, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True) as process:
         try:
@@ -301,7 +300,15 @@ def run(args, env, cwd, what, reports=None, timeout=RUN_TIMEOUT):
             lines = [f"{what}: still running after {timeout}s", "".join(w[-3000:] for w in written).rstrip(),
                      *(f"  running: {command}" for command in running)]
             raise Failed("\n".join(line for line in lines if line))
-    fail_unless_clean(what, process.returncode, output, error_output, reports)
+    return process.returncode, output, error_output
+
+
+def run(args, env, cwd, what, reports=None, timeout=RUN_TIMEOUT):
+    """Run a command; fail on a non-zero exit or any error output, or when it
+    runs longer than `timeout` seconds. A tool that reports its normal
+    progress as error output names those lines in `reports`."""
+    status, output, error_output = run_to_end(args, env, cwd, what, timeout)
+    fail_unless_clean(what, status, output, error_output, reports)
     return output
 
 
@@ -487,14 +494,14 @@ def forgetting_fish_state(check):
 
 
 def fail_unless_only_says(args, env, cwd, expected, what, succeeds=False, timeout=RUN_TIMEOUT):
-    """Run `args`. It must fail (or, with `succeeds`, exit 0), saying one
-    line of error output that holds `expected`, and nothing else."""
-    result = subprocess.run(args, env=env, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                            timeout=timeout)
-    lines = result.stderr.strip().splitlines()
-    if (result.returncode == 0) != succeeds or result.stdout or len(lines) != 1 or expected not in lines[0]:
-        raise Failed(f"{what}: exit {result.returncode}; expected one line holding {expected!r}\n"
-                     f"{result.stdout}{result.stderr}".rstrip())
+    """Run `args`. It must fail (or, with `succeeds`, exit 0) within `timeout`
+    seconds, saying one line of error output that holds `expected`, and
+    nothing else."""
+    status, output, error_output = run_to_end(args, env, cwd, what, timeout)
+    lines = error_output.strip().splitlines()
+    if (status == 0) != succeeds or output or len(lines) != 1 or expected not in lines[0]:
+        raise Failed(f"{what}: exit {status}; expected one line holding {expected!r}\n"
+                     f"{output}{error_output}".rstrip())
 
 
 def fail_unless_fish_only_says(machine, env, command, expected, what):
@@ -503,8 +510,7 @@ def fail_unless_fish_only_says(machine, env, command, expected, what):
     on macOS a login fish adds the real /usr/local/bin and /usr/bin
     (/etc/paths) to PATH, and a command run here must find only the machine's
     own tools."""
-    fail_unless_only_says(["fish", "--interactive", "--command", command], env, machine.home, expected, what,
-                          timeout=None)
+    fail_unless_only_says(["fish", "--interactive", "--command", command], env, machine.home, expected, what)
 
 
 @forgetting_fish_state

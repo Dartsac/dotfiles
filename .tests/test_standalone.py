@@ -37,6 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -108,6 +109,32 @@ class RunTest(unittest.TestCase):
         self.assertIn("a stuck command: still running after 2s", message)
         self.assertIn("sleep 302", message)  # the command itself
         self.assertIn("sleep 301", message)  # what the server it started waits on
+
+    def test_a_command_that_must_say_one_line_fails_when_it_runs_out_of_time(self):
+        with self.assertRaises(standalone.Failed) as failed:
+            standalone.fail_unless_only_says(["sleep", "20"], {"HOME": "/no-home", "PATH": os.environ["PATH"]}, "/",
+                                             "no projects", "a stuck command", timeout=1)
+
+        message = str(failed.exception)
+        self.assertIn("a stuck command: still running after 1s", message)
+        self.assertIn("running: sleep 20", message)
+
+    def test_a_fish_shortcut_has_the_time_limit_of_any_command(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        folder = Path(temp.name).resolve()
+        fish = folder / "fish"
+        fish.write_text("#!/bin/sh\nexec sleep 20\n")
+        fish.chmod(0o755)
+        env = {"HOME": str(folder), "PATH": f"{folder}{os.pathsep}{os.environ['PATH']}"}
+
+        # The limit a check gets that names none, without its two minutes.
+        with mock.patch.object(standalone.fail_unless_only_says, "__defaults__", (False, 1)), \
+                self.assertRaises(standalone.Failed) as failed:
+            standalone.fail_unless_fish_only_says(SimpleNamespace(home=folder), env, "ke", "no multiplexer installed",
+                                                  "fish's ke")
+
+        self.assertIn("fish's ke: still running after 1s", str(failed.exception))
 
 
 class RunInTerminalTest(unittest.TestCase):
