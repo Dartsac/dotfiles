@@ -457,14 +457,21 @@ def check_staged():
     names = package_colors()
     if names is None:
         return 0  # no package on this machine: nothing to compare against
-    diff = subprocess.run(["git", "diff", "--cached", "-U0", "--no-color"], capture_output=True, text=True).stdout
-    found, path, line_number = [], None, 0
-    for line in diff.splitlines():
-        if line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else None
+    # The options undo the settings of git's that change or replace the text of a diff.
+    diff = subprocess.run(["git", "-c", "core.quotePath=false", "-c", "diff.relative=false", "diff", "--cached", "-U0", "--no-color",
+                           "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"],
+                          capture_output=True).stdout.decode(errors="replace")
+    found, path, in_hunk, line_number = [], None, False, 0
+    for line in diff.split("\n"):
+        # A hunk's lines start with a sign, so an added "++ x" is no header there.
+        if line.startswith("diff "):
+            in_hunk = False
+        elif line.startswith("+++ ") and not in_hunk:
+            path = line[4:].strip('\t"')[2:]  # git adds a tab to a name with a space, and quotes one with a quote
         elif line.startswith("@@"):
+            in_hunk = True
             line_number = int(re.search(r"\+(\d+)", line).group(1)) - 1
-        elif line.startswith("+") and path:
+        elif line.startswith("+") and in_hunk:
             line_number += 1
             for name in colors_in(line[1:], names):
                 hint = "remove it (no template name)" if name == UNNAMED else f"use {{{{{name}}}}} in a template instead"

@@ -137,6 +137,42 @@ class ThemeSyncGuardTest(ThrowawayRepo):
         self.assertIn("colors.conf:2: use {{orange}}", result.stdout)
 
 
+    def test_staged_check_reads_every_file_whatever_git_is_set_to_show(self):
+        self.commit({"fish/config.fish": "set -g x 1\n"})
+        self.stage({"tmux/colors.conf": "fg = #f8f8f2\naccent = #c0ffee\n"})
+        (self.repo / ".git/info/attributes").write_text("*.conf diff=shown\n")
+        for setting, value in (("diff.noprefix", "true"), ("diff.mnemonicPrefix", "true"), ("diff.external", "true"),
+                               ("diff.shown.textconv", "echo nothing; true"), ("diff.relative", "true")):
+            with self.subTest(setting=setting):
+                self.git("config", setting, value)
+                result = self.theme_sync("--check-staged", folder="fish")
+                self.git("config", "--unset", setting)
+
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(" tmux/colors.conf:2: use {{orange}}", result.stdout)
+
+    def test_staged_check_reads_a_file_whose_name_git_quotes(self):
+        self.commit({"README.md": "hello\n"})
+        for name, shown in (("caf\u00e9.conf", "caf\u00e9.conf"), ('a "b".conf', 'a \\"b\\".conf')):
+            with self.subTest(name=name):
+                self.stage({name: "accent = #c0ffee\n"})
+                result = self.theme_sync("--check-staged")
+                self.git("rm", "-q", "--cached", name)
+
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(f"  {shown}:1: use {{{{orange}}}}", result.stdout)
+
+    def test_staged_check_reads_on_after_text_that_looks_like_a_diff_header_or_a_line_end(self):
+        self.commit({"README.md": "hello\n"})
+        for text in ("++ b counts up\naccent = #c0ffee\n", "first\naccent =\f#c0ffee\n", "first\naccent =\r#c0ffee\n"):
+            with self.subTest(text=text):
+                self.stage({"notes.txt": text})
+
+                result = self.theme_sync("--check-staged")
+
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("notes.txt:2: use {{orange}}", result.stdout)
+
     def test_history_check_also_names_values_from_the_package_outside_its_palette(self):
         leaked = self.commit({"fish/lean.fish": "set -g tide_color BEEFED\nset -g grey 444444\nset -g pink ff79c6\n"})
 
