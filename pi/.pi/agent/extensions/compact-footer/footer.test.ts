@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
 import { stripVTControlCharacters } from "node:util";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { gitChanges } from "./format.ts";
 import compactFooter from "./index.ts";
+
+// The footer reads its budgets from Pi's agent directory, and git its settings from the home directory.
+const home = mkdtempSync(join(tmpdir(), "compact-footer-"));
+process.env.PI_CODING_AGENT_DIR = home;
+after(() => rmSync(home, { recursive: true, force: true }));
 
 type Footer = { render(width: number): string[]; gitRuns: string[][] };
 
@@ -115,7 +125,28 @@ test("a phone-width footer in git adds a line with the branch and what changed i
 test("the footer's git status never takes the index lock, which a commit at that moment needs", () => {
   const phone = footer({}, "anthropic", job);
   phone.render(45);
-  assert.deepEqual(phone.gitRuns, [["git", "--no-optional-locks", "status", "--porcelain=v2", "--branch"]]);
+  assert.deepEqual(phone.gitRuns, [["git", "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=all"]]);
+});
+
+test("each file in a new folder counts as new, also where git is set to hide untracked files", () => {
+  const phone = footer({}, "anthropic", job);
+  phone.render(45);
+  const folder = join(home, "repository");
+  mkdirSync(folder);
+  // Nothing else of this environment: a hook that runs this test names the repository being committed to.
+  const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
+  const git = (...args: string[]) => {
+    const run = spawnSync("git", args, { cwd: folder, env, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout;
+  };
+  git("init", "-q");
+  mkdirSync(join(folder, "new"));
+  for (const name of ["a", "b", "c"]) writeFileSync(join(folder, "new", name), "");
+  const footerStatus = phone.gitRuns[0].slice(1);
+  assert.equal(gitChanges(git(...footerStatus)), "+3");
+  git("config", "status.showUntrackedFiles", "no");
+  assert.equal(gitChanges(git(...footerStatus)), "+3");
 });
 
 test("a clean branch's line is its name alone", async () => {

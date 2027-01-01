@@ -69,9 +69,10 @@ export default function (pi: ExtensionAPI) {
       const checkGit = (always = false) => {
         if (checking || (!always && checkedAt !== undefined && Date.now() - checkedAt < GIT_STATUS_MS)) return;
         checking = true;
-        // Without the flag, git status takes index.lock to save what it refreshed, and a git add or
-        // commit of the agent's at that moment fails.
-        pi.exec("git", ["--no-optional-locks", "status", "--porcelain=v2", "--branch"], { cwd: ctx.cwd, timeout: GIT_STATUS_MS })
+        // Without --no-optional-locks, git status takes index.lock to save what it refreshed, and a git
+        // add or commit of the agent's at that moment fails. Without --untracked-files=all, a new folder
+        // is one line however many files it holds.
+        pi.exec("git", ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=all"], { cwd: ctx.cwd, timeout: GIT_STATUS_MS })
           .then(result => result.code === 0 ? gitChanges(result.stdout) : "", () => "")
           .then(next => {
             checking = false;
