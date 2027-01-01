@@ -13,10 +13,11 @@ const GEMINI_QUOTA = `{"error":{"message":"You exceeded your current quota, plea
 
 /** Load the extension into a stand-in for Pi with a clock the test moves. */
 function load(t: TestContext, mode = "tui") {
-  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: NOW });
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: NOW });
   const handlers = new Map<string, ((event: any, ctx: any) => any)[]>();
   const sent: { message: any; options: any }[] = [];
   const notices: string[] = [];
+  const told: { until?: string; cancelled?: boolean }[] = [];
   let command: (args: string, ctx: any) => Promise<void>;
   let status: string | undefined;
   let idle = true;
@@ -33,13 +34,14 @@ function load(t: TestContext, mode = "tui") {
   };
   limitResume({
     on: (type: string, handler: any) => handlers.set(type, [...(handlers.get(type) ?? []), handler]),
+    events: { emit: (type: string, data: any) => { assert.equal(type, "limit-resume:waiting"); told.push(data); } },
     registerCommand: (_name: string, options: any) => { command = options.handler; },
     sendMessage: (message: any, options: any) => { if (broken) throw new Error("cannot send"); sent.push({ message, options }); },
   } as any);
 
   const reply = (message: object) => emit("message_end", { message: { role: "assistant", ...message } });
   return {
-    sent, notices, emit,
+    sent, notices, told, emit,
     get status() { return status; },
     setIdle(value: boolean) { idle = value; },
     break(what: typeof broken) { broken = what; },
@@ -80,6 +82,44 @@ test("a run stopped by a limit continues once the limit resets, and not before",
   assert.equal(pi.status, undefined);
   pi.pass(HOUR);
   assert.equal(pi.sent.length, 1);
+});
+
+test("other extensions hear until when it waits, and when the wait is over", async (t) => {
+  const pi = load(t);
+  await pi.fail(ANTHROPIC_429, rejected(2 * HOUR));
+  assert.equal(pi.told.length, 1);
+  assert.ok(pi.status?.includes(pi.told[0].until!), "the time the footer shows");
+  await pi.cancel();
+  assert.deepEqual(pi.told.slice(1), [{ cancelled: true }]);
+  await pi.succeed();
+  assert.equal(pi.told.length, 2, "nothing to end");
+  for (const [end, cancelled] of [["model_select", true], ["session_tree", true], ["agent_start", false]] as const) {
+    await pi.fail(ANTHROPIC_429, rejected(2 * HOUR));
+    await pi.emit(end);
+    assert.deepEqual(pi.told.at(-1), { cancelled }, end);
+  }
+  await pi.fail(ANTHROPIC_429, rejected(HOUR));
+  pi.break("send");
+  pi.pass(2 * HOUR);
+  assert.deepEqual(pi.told.at(-1), { cancelled: false }, "a resume that failed");
+});
+
+test("a resume ends the wait once its turn starts, or has not within a minute", async (t) => {
+  const pi = load(t);
+  await pi.fail(ANTHROPIC_429, rejected(HOUR));
+  pi.pass(HOUR + 2 * MINUTE - 20_000);
+  assert.equal(pi.sent.length, 1);
+  assert.equal(pi.status, undefined);
+  const sentAt = pi.told.length;
+  await pi.emit("agent_start");
+  assert.deepEqual(pi.told.at(-1), { cancelled: false });
+  await pi.fail(ANTHROPIC_429, { "retry-after": "60" });
+  const waiting = pi.told.length;
+  while (pi.sent.length < 2) pi.pass(15_000);
+  assert.equal(pi.told.length, waiting, "not over yet: Pi may take a while to start the turn");
+  pi.pass(MINUTE);
+  assert.deepEqual(pi.told.slice(waiting), [{ cancelled: false }], "it did not start");
+  assert.ok(sentAt);
 });
 
 test("a short throttle, with the account's limit not reached, waits for retry-after", async (t) => {

@@ -159,6 +159,9 @@ export default function (pi) {
     pane_id: pane, source: "dotfiles:supervision", agent: "pi",
     applies_to_source: "herdr:pi", tokens, ttl_ms: 120_000, seq: nextSeq(),
   });
+  const reportState = (state, message) => call("pane.report_agent", {
+    pane_id: pane, source: "herdr:pi", agent: "pi", state, message, seq: nextSeq(), ...sessionRef,
+  });
   const identity = d => d.attention ? `${instance}:${d.attention}` : "";
   // The job has just finished: the rows the tree kept for it leave. The session
   // hears of it only when that clears a row (one entry per change, none per
@@ -208,10 +211,10 @@ export default function (pi) {
           // Metadata heartbeats must not create completion/state transitions.
           const stateKey = JSON.stringify([next.state, next.activity, identity(next)]);
           if (stateKey !== lastState) {
-            await call("pane.report_agent", {
-              pane_id: pane, source: "herdr:pi", agent: "pi", state: next.state,
-              message: clean(next.activity), seq: nextSeq(), ...sessionRef,
-            });
+            // Herdr tells nobody of a second blocked. Work too short to have
+            // been reported lies between an error and what blocked before it.
+            if (next.state === "blocked" && policy.failed() && lastState?.startsWith('["blocked"')) await reportState("working");
+            await reportState(next.state, clean(next.activity));
             lastState = stateKey;
           }
           // Herdr 0.9.5 plays NeedsAttention sounds even for an active pane.
@@ -367,6 +370,11 @@ export default function (pi) {
   // Capture restored overlays even if pi-subagents' session_start handler runs
   // before ours. Headless children never reach the TUI-only activation below.
   subscriptions.push(pi.events.on("herdr:busy", data => { policy.setBusy(data?.active === true); publish(); }));
+  // The pi package's limit-resume: until when it waits for a usage limit, or that it no longer does, and whether you ended it.
+  subscriptions.push(pi.events.on("limit-resume:waiting", data => {
+    if (data?.cancelled) policy.limitCancelled(); else policy.limitUntil = clean(data?.until, 20);
+    publish();
+  }));
   // Before the handler below, which reports: the run has ended by then.
   subscriptions.push(pi.events.on("subagent:foreground-complete", data => foregroundEnded(foregroundRuns.detachedEnded(data))));
   for (const name of ["subagent:async-complete", "subagent:foreground-complete"]) {
@@ -518,6 +526,8 @@ export default function (pi) {
     });
     await Promise.all([draining, tabStep]);
     closing?.halt();
+    // The next runtime starts idle, and Herdr takes blocked to idle for a finish.
+    if (policy.failed()) await reportState("unknown").catch(() => {});
     await metadata({ activity: null, "attention-id": null, "attention-title": null, "completion-title": null,
       ...treeTokens([]) }).catch(() => {});
   });

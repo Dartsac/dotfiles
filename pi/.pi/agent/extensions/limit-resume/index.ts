@@ -3,7 +3,9 @@
  *
  * Pi retries a failed request for a few minutes, then stops, and a session left alone stays
  * stopped long after the limit has reset. This waits for the reset and asks the model to continue.
- * The footer says when; /limit-resume cancels. A wait does not survive /reload or a restart,
+ * The footer says when, and so does a "limit-resume:waiting" event to other extensions
+ * ({ until } as shown, then { cancelled } once the wait is over: whether the owner ended it);
+ * /limit-resume cancels. A wait does not survive /reload or a restart,
  * and a limit met while compacting a full context is not waited for.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -64,10 +66,11 @@ export default function (pi: ExtensionAPI) {
     waits = 0;
   }
 
-  function stopWaiting(ctx: ExtensionContext) {
+  function stopWaiting(ctx: ExtensionContext, cancelled = false) {
     if (!timer) return;
     clearInterval(timer);
     timer = undefined;
+    pi.events.emit(`${NAME}:waiting`, { cancelled });
     try { ctx.ui.setStatus(NAME, undefined); } catch { /* the session is gone, and its footer with it */ }
   }
 
@@ -78,7 +81,11 @@ export default function (pi: ExtensionAPI) {
       // Outside any Pi handler an error ends Pi. A session that cannot be continued stays stopped instead.
       try {
         if (Date.now() < time || !ctx.isIdle()) return;
-        stopWaiting(ctx);
+        clearInterval(timer);
+        ctx.ui.setStatus(NAME, undefined);
+        // Pi prepares a turn before it starts. The wait is over at agent_start, or when none has come.
+        timer = setTimeout(() => stopWaiting(ctx), MINUTE);
+        timer.unref?.();
         pi.sendMessage(
           { customType: NAME, content: "The provider's limit that stopped the last request should be over. Continue from where you stopped.", display: true },
           { triggerTurn: true },
@@ -88,6 +95,7 @@ export default function (pi: ExtensionAPI) {
       }
     }, CHECK_EVERY);
     timer.unref?.();
+    pi.events.emit(`${NAME}:waiting`, { until: clock(time) });
   }
 
   pi.on("after_provider_response", (event) => {
@@ -131,15 +139,15 @@ export default function (pi: ExtensionAPI) {
     reset = undefined;
     stopWaiting(ctx);
   });
-  pi.on("model_select", (_event, ctx) => stopWaiting(ctx));
-  pi.on("session_tree", (_event, ctx) => stopWaiting(ctx));
+  pi.on("model_select", (_event, ctx) => stopWaiting(ctx, true));
+  pi.on("session_tree", (_event, ctx) => stopWaiting(ctx, true));
   pi.on("session_shutdown", (_event, ctx) => stopWaiting(ctx));
 
   pi.registerCommand(NAME, {
     description: "Cancel the wait for a usage limit to reset",
     handler: async (_args, ctx) => {
       ctx.ui.notify(timer ? "Not continuing by itself." : "No wait to cancel.", "info");
-      stopWaiting(ctx);
+      stopWaiting(ctx, true);
     },
   });
 }

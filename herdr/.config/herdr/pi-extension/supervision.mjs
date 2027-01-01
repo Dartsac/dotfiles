@@ -82,6 +82,8 @@ export function hasChildIssue(data) {
   return false;
 }
 
+const INTERRUPTED = "Interrupted, not done", ERROR = "Error, not done";
+
 export class Supervision {
   parentActive = false;
   busy = 0;
@@ -90,6 +92,8 @@ export class Supervision {
   human = new Set();
   requests = [];
   problem = "";
+  error = 0; // errors so far: each is a request of its own for your attention
+  limitUntil = ""; // limit-resume waits for a usage limit until then, and continues by itself
   childIssues = false;
   children = 0; // live background children found in lifecycle files
   // pi-subagents' busy signal outlasts an async workflow by up to 45s (its
@@ -108,7 +112,7 @@ export class Supervision {
   question = 0;
   lastQuestion = "";
 
-  start() { this.parentActive = true; this.problem = ""; this.wakeTurn = this.childrenDone; this.confirmAt = 0; }
+  start() { this.parentActive = true; this.problem = this.limitUntil = ""; this.wakeTurn = this.childrenDone; this.confirmAt = 0; }
   settled({ aborted = false, pending = false, error = false } = {}, now = Date.now()) {
     this.parentActive = false;
     this.human.clear(); // No blocking tool prompt can outlive a settled run.
@@ -117,7 +121,8 @@ export class Supervision {
       else this.confirmAt = now + WRAPUP_CONFIRM_MS;
     }
     if (aborted || error) {
-      this.problem = aborted ? "Interrupted, not done" : "Error, not done";
+      this.problem = aborted ? INTERRUPTED : ERROR;
+      if (!aborted) this.error++;
       this.wrapupPending = false;
     } else if (!this.busyNow(now) && !this.children && !pending) this.wrapupPending = false;
     else if (this.wrapupPending) this.wrapupSince = now; // wait afresh for the queued turn
@@ -154,7 +159,12 @@ export class Supervision {
   }
   // The parent's whole job is finished: its completion (done, or ended with a
   // problem), after delegated work and the wrap-up turn. Not while it waits for you.
-  finished(now = Date.now()) { return ["idle", "unknown"].includes(this.desired(now).state); }
+  finished(now = Date.now()) {
+    return ["idle", "unknown"].includes(this.desired(now).state) || this.failed(now);
+  }
+  // Stopped on an error, which Herdr has as blocked.
+  failed(now = Date.now()) { return this.desired(now).activity === ERROR; }
+  limitCancelled() { this.limitUntil = ""; if (this.problem) this.problem = INTERRUPTED; }
   desired(now = Date.now()) {
     const overdue = this.requests.filter(r => now - r.createdAt >= GRACE_MS).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
     if (this.human.size) return { state: "blocked", attention: this.lastQuestion, title: "Pi needs your answer", activity: "Waiting for you" };
@@ -170,6 +180,12 @@ export class Supervision {
       activity: this.requests.length ? `${plural(this.requests.length, "child")} asking parent`
         : this.parentActive || busy || this.children ? "Working" : "Finishing up",
     };
+    // An error stops the agent until you come, as a question does, and is the
+    // state both alerts and Herdr's own act on. You made an interrupt
+    // yourself, and a wait for a usage limit ends by itself.
+    if (this.problem === ERROR) return this.limitUntil
+      ? { state: "unknown", attention: "", title: "", activity: `Usage limit until ${this.limitUntil}` }
+      : { state: "blocked", attention: `error-${this.error}`, title: "Pi stopped on an error", activity: ERROR };
     return { state: this.problem ? "unknown" : "idle", attention: "", title: "",
       completionTitle: this.childIssues ? "Pi finished with child issues" : "",
       activity: this.problem || (this.childIssues ? "Done, with child issues" : "Ready") };
