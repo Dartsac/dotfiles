@@ -236,7 +236,8 @@ override, in a block of its own after the file's opening comment:
 Each run rewrites the block and keeps every other line, so a setting after
 the block wins over it. A package that is not stowed is left alone. To switch
 variants, change the block's `theme =` line, or add one after the block, then
-run `theme-sync` and reload each app. theme-sync and Neovim take the variant
+run `theme-sync` and reload each app; on macOS, restart Ghostty if it shows
+Herdr's characters (below). theme-sync and Neovim take the variant
 from Ghostty's last `theme =` line.
 `theme-sync --check` reports what would change without writing.
 `theme-sync --check-history` fails if any commit holds one of the theme's
@@ -252,6 +253,8 @@ the pixel-aligned characters keep state colors beside text in the workspace's
 color: a space and its agents share one distinct Dracula PRO hue.
 The font's name ends in a tag that changes with the drawings, because a
 running Ghostty does not reload a changed font under a name it has loaded.
+Another variant changes only the colors in the font, not its name: the
+characters keep the old variant's colors until Ghostty restarts.
 
 To theme another app:
 
