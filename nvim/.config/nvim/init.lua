@@ -19,7 +19,8 @@ vim.g.loaded_ruby_provider = 0
 
 -- This machine's own values: lua/config/local.lua, which git ignores, shaped
 -- like lua/config/local.example.lua. Loaded last, so it wins over the tracked
--- config (environment variables such as $OBSIDIAN_VAULT still come first).
+-- config (environment variables such as $OBSIDIAN_VAULT still come first, and
+-- plugins set their keys later: the example says how to change those).
 if vim.uv.fs_stat(vim.fn.stdpath("config") .. "/lua/config/local.lua") then
 	require("config.local")
 end
