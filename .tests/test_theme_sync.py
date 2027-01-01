@@ -411,6 +411,14 @@ class OverlayTest(unittest.TestCase):
         palette = json.loads((self.home / ".local/share/theme-sync/palette.json").read_text())
         self.assertEqual(palette["other_values"], ["#c0ffee"])
 
+    def test_the_newest_folder_is_the_package_not_a_download_beside_it(self):
+        packages = self.home / "Documents/Resources/Themes/Dracula Packages"
+        synthetic_theme.write_package(packages / "dracula-pro-v2.2")
+        (packages / "dracula-pro-v2.3.zip").write_bytes(b"PK")
+        del self.env["DRACULA_PRO_DIR"]
+
+        self.assertIn("theme-sync: dracula-pro-v2.2, variant 'pro'", self.theme_sync())
+
     def test_an_override_whose_package_is_not_stowed_is_left_alone(self):
         for app in ("tmux", "app"):
             shutil.rmtree(self.config / app)

@@ -185,7 +185,8 @@ def find_package():
     if override:
         candidates = [Path(override).expanduser()]
     else:
-        candidates = sorted(PACKAGES.glob("dracula-pro-v*"), key=version_key, reverse=True)
+        folders = (path for path in PACKAGES.glob("dracula-pro-v*") if path.is_dir())
+        candidates = sorted(folders, key=version_key, reverse=True)
     if not candidates:
         return None, f"no dracula-pro-v* directory in {PACKAGES}"
     package = candidates[0]
