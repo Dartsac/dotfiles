@@ -62,7 +62,11 @@ local auto_resize = vim.api.nvim_create_augroup("_auto_resize", { clear = true }
 vim.api.nvim_create_autocmd("VimResized", {
 	group = auto_resize,
 	pattern = "*",
-	command = "tabdo wincmd =",
+	callback = function()
+		local current = vim.api.nvim_get_current_tabpage()
+		vim.cmd("tabdo wincmd =") -- ends on the last tab page
+		vim.api.nvim_set_current_tabpage(current)
+	end,
 	desc = "Resize all windows equally on VimResized",
 })
 
