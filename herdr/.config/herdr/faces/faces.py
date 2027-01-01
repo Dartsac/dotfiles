@@ -12,7 +12,9 @@ Ready is this plugin's own state. Herdr calls an agent idle as soon as it is
 neither working nor waiting to be seen; here it stays ready until it has gone
 fifteen minutes (`faces.py awake <minutes>`) without being given work since you
 saw it finished, and only then falls asleep. An agent asleep is one gray line.
-A day after you saw it finished it has settled: the inbox only counts it.
+A day after you saw it finished it has settled: the inbox only counts it. One
+whose worktree has work that has not landed, or that you hold, stays awake; one
+you have dealt with settles at once (standing).
 It works for every agent Herdr lists, whatever harness runs it, because it only
 reads Herdr's own state.
 
@@ -21,6 +23,8 @@ reads Herdr's own state.
     faces.py set <choice>   choose it from the command line: byte, wisp, bit or mixed
     faces.py awake <min>    how long an agent stays ready after you see it finished (0: never)
     faces.py view <view>    the Agents panel: inbox (what has not settled, needs-you first), all, or toggle
+    faces.py hold           keep the focused pane's agent in the inbox, or let it go (bound to prefix m)
+    faces.py dealt          take it out of the inbox until its state changes (bound to prefix Shift-m)
     faces.py show           print the current choice and every character's faces
     faces.py rules          print the tokens and their color rules, as config.base.toml must have them
 
@@ -33,8 +37,9 @@ sets these tokens, which the sidebar rows show:
     faded    line 1  instead of face, in gray, for an agent asleep: the
                      character, the task and how long it has rested (fade)
     detail   line 2  the agent's space (its project, when line 1 says the
-                     space), its harness unless Pi, and how long it has been
-                     at work, waiting for you or at rest; none for an agent
+                     space), its harness unless Pi, "review" or "held" when
+                     that keeps it in the inbox, and how long it has been at
+                     work, waiting for you or at rest; none for an agent
                      asleep; for a workspace, its branch,
                      ahead/behind counts and changed files, left out when that
                      is a plain main; for a worktree space, its progress or
@@ -45,7 +50,8 @@ sets these tokens, which the sidebar rows show:
                      `├── <face> reviewer`, from its child1-6 tokens, and
                      their own subagents one level deeper: `│   └── <face> scout`
     asleep   none    "yes" on the pane of an agent asleep, "settled" a day
-                     after you saw it finished, for the inbox's filter
+                     after you saw it finished, "dealt" once you have dealt
+                     with it, for the inbox's filter
     rest     none    "awake", or when an agent asleep came to rest, for the
                      inbox's order
 
@@ -241,13 +247,57 @@ def age_text(seconds):
 
 
 # The pane tokens the inbox reads (INBOX). ASLEEP is "yes" while its agent is
-# asleep and "settled" a day after it came to rest. REST puts the agents in
-# order, highest first: "awake", then the second at which each one asleep came
-# to rest (letters sort above digits).
+# asleep, "settled" a day after it came to rest, and "dealt" once you have dealt
+# with it. REST puts the agents in order, highest first: "awake", then the second at
+# which each one asleep came to rest (letters sort above digits).
 ASLEEP, REST = "asleep", "rest"
 
 
-def rest_marks(snapshot, awake, rested, now):
+MARKS = ("hold", "dealt")
+
+
+def load_marks(path):
+    """{agent (kept_as): [one of MARKS, its state_change_seq then]}: what you marked with `mark`."""
+    return {who: entry for who, entry in load_times(path).items()
+            if isinstance(entry, list) and len(entry) == 2 and entry[0] in MARKS and isinstance(entry[1], int)}
+
+
+def standing(snapshot, awake, marks, git):
+    """(the panes whose agents are awake, {pane: why one at rest is kept so}, the panes you have dealt with).
+
+    An agent at rest stays awake while you hold it ("held") or its worktree
+    space has work that has not landed on main ("review"). One you have dealt
+    with does not, nor does it need you, until its state changes: Herdr
+    numbers each change (state_change_seq)."""
+    workspaces = {w["workspace_id"]: w for w in snapshot.get("workspaces") or []}
+    why, dealt = {}, set()
+    for agent in snapshot.get("agents") or []:
+        pane, status = agent["pane_id"], agent.get("agent_status")
+        mark, seq = marks.get(kept_as(agent), (None, None))
+        if mark == "dealt" and seq == agent.get("state_change_seq") and status != "working":
+            dealt.add(pane)
+        elif status not in ("idle", UNSEEN):
+            continue
+        elif mark == "hold":
+            why[pane] = "held"
+        elif unlanded(workspaces.get(agent.get("workspace_id"), {}), git):
+            why[pane] = "review"
+    return (awake | set(why)) - dealt, why, frozenset(dealt)
+
+
+def unlanded(workspace, git):
+    """Has a worktree space commits main does not have, or files not committed?"""
+    checkout = linked_checkout(workspace)
+    if not checkout:
+        return False                            # in a main checkout nothing says whose the work is
+    ahead, _ = git.progress(checkout) or (0, False)
+    dirty = git.dirty(checkout)
+    if dirty is None:                           # not read yet: git-changes' last count
+        dirty = (workspace.get("tokens") or {}).get("changes")
+    return bool(ahead or dirty)
+
+
+def rest_marks(snapshot, awake, rested, now, dealt=frozenset()):
     """{("pane", id): {ASLEEP: ..., REST: ...}}: the marks of each agent, and
     those to clear on a pane that has no agent any more.
 
@@ -259,6 +309,8 @@ def rest_marks(snapshot, awake, rested, now):
         if status_of(agent, awake) == "idle":
             since = rested[kept_as(agent)]
             asleep, rest = "settled" if now - since >= SETTLED_SECONDS else "yes", "%010d" % since
+        if agent["pane_id"] in dealt:
+            asleep = "dealt"
         out[("pane", agent["pane_id"])] = wanted_or_set(agent.get("tokens") or {}, {ASLEEP: asleep, REST: rest})
     for pane in snapshot.get("panes") or []:
         out.setdefault(("pane", pane["pane_id"]), wanted_or_set(pane.get("tokens") or {}, {ASLEEP: None, REST: None}))
@@ -385,12 +437,12 @@ def space_and_folder(agent, workspace, label):
     return f"{label}/{folder[len(project) + 1:].split(os.sep)[0]}"
 
 
-def described(snapshot, choice, git_line, awake=frozenset(), progress_of=lambda checkout: None, ages=None):
+def described(snapshot, choice, git_line, awake=frozenset(), progress_of=lambda checkout: None, ages=None, why=None):
     """{("pane"|"workspace", id): {"detail": text or None, "note": text or None, "alert": text or None}}: lines 2 and 3.
 
     Line 2 of an agent is its space (space_and_folder), or when line 1 says that
-    already its worktree space's project; then its harness, and its age from
-    `ages` (Ages.update). Line 2 of a space is its branch (`git_line`
+    already its worktree space's project; then its harness, `why` it is kept
+    awake (standing), and its age from `ages` (Ages.update). Line 2 of a space is its branch (`git_line`
     gives a folder's), then its changed files. A worktree space has its progress in place of the branch
     (`progress_of` gives a checkout's worktree_progress), once that is read.
     Line 3 is the activity: `alert` when it needs you, otherwise `note`.
@@ -410,7 +462,7 @@ def described(snapshot, choice, git_line, awake=frozenset(), progress_of=lambda 
         if where == agent_name(agent, tabs):                    # line 1 says it already
             where = workspace["worktree"].get("repo_name") if linked_checkout(workspace) else ""
         age = age_text(ages[agent["pane_id"]]) if ages else ""
-        where = " · ".join(part for part in (where, "" if kind == USUAL_HARNESS else kind, age) if part)
+        where = " · ".join(part for part in (where, "" if kind == USUAL_HARNESS else kind, (why or {}).get(agent["pane_id"]), age) if part)
         activity = tokens.get("activity") or ""
         activity = under(character, "" if activity in QUIET else activity)
         urgent = bool(activity) and any(words in activity for words in NEEDS_YOU)
@@ -549,18 +601,24 @@ def worktree_progress(checkout, timeout=3.0):
     return 0, any(entry.startswith(OWN_COMMITS) for entry in history)
 
 
+def uncommitted(checkout, timeout=3.0):
+    """Has a checkout changed or new files? None outside a repository. Takes no lock."""
+    status = git_reader(checkout, timeout)("status", "--porcelain", "--untracked-files=normal")
+    return None if status is None else bool(status)
+
+
 def branch_of(line):
     """The branch (or detached commit) a git_line starts with; "" for no line."""
     return (line or "").split(" ")[0]
 
 
 class GitWatch:
-    """Reads each watched folder's branch, and each worktree checkout's progress, every few seconds, off the animation's thread."""
+    """Reads each watched folder's branch, and each worktree checkout's progress and whether it is dirty, every few seconds, off the animation's thread."""
 
     def __init__(self, read=git_line, seconds=GIT_SECONDS, read_progress=worktree_progress):
         self.read, self.read_progress, self.seconds = read, read_progress, seconds
         self.folders, self.checkouts, self.new = frozenset(), frozenset(), threading.Event()
-        self.lines, self.progress_at = {}, {}
+        self.lines, self.progress_at, self.dirty_at = {}, {}, {}
         threading.Thread(target=self.keep_looking, daemon=True).start()
 
     def watch(self, folders, checkouts=()):
@@ -576,9 +634,13 @@ class GitWatch:
     def progress(self, checkout):
         return self.progress_at.get(checkout)
 
+    def dirty(self, checkout):
+        return self.dirty_at.get(checkout)
+
     def look(self):
         self.lines = self.read_all(self.read, self.folders, self.lines)
         self.progress_at = self.read_all(self.read_progress, self.checkouts, self.progress_at)
+        self.dirty_at = self.read_all(uncommitted, self.checkouts, self.dirty_at)
 
     @staticmethod
     def read_all(read, folders, was):
@@ -685,24 +747,28 @@ VIEWS = ("inbox", "all")
 VIEW_SOURCE = "plugin:" + PLUGIN_ID
 INBOX = {
     "source": VIEW_SOURCE,
-    "filter": {"op": "not", "filter": {"op": "all", "filters": [
-        {"op": "eq", "field": "status", "value": "idle"},
-        {"op": "eq", "field": {"token": ASLEEP}, "value": "settled"}]}},
+    "filter": {"op": "not", "filter": {"op": "any", "filters": [
+        {"op": "all", "filters": [{"op": "eq", "field": "status", "value": "idle"},
+                                  {"op": "eq", "field": {"token": ASLEEP}, "value": "settled"}]},
+        {"op": "all", "filters": [{"op": "not", "filter": {"op": "eq", "field": "status", "value": "working"}},
+                                  {"op": "eq", "field": {"token": ASLEEP}, "value": "dealt"}]}]}},
     "sort": [{"field": {"token": REST}, "order": "desc"}, {"field": "attention", "order": "desc"},
              {"field": "workspace_order", "order": "asc"}, {"field": "pane_order", "order": "asc"}],
 }
 
 
-def panel_label(snapshot, awake):
+def panel_label(snapshot, awake, why=None, dealt=frozenset()):
     """The inbox's header: how many agents are in the most pressing state there
-    is, and how many are asleep, the settled ones too. Two counts fit beside
+    is ("to review": those standing keeps awake, `why`), and how many are asleep, the settled ones too. Two counts fit beside
     "agents" in the sidebar's default width; the list shows the others."""
-    states = [status_of(agent, awake) for agent in snapshot.get("agents") or []]
-    count = {state: states.count(state) for state in STATES}
-    pressing = (("blocked", "needs you" if count["blocked"] == 1 else "need you"), ("done", "done"), ("working", "working"))
-    parts = ["%d %s" % (count[state], words) for state, words in pressing if count[state]][:1]
-    if count["idle"]:
-        parts.append("%d asleep" % count["idle"])
+    states = [status_of(agent, awake) for agent in snapshot.get("agents") or []
+              if agent.get("agent_status") == "idle" or agent["pane_id"] not in dealt]
+    blocked = states.count("blocked")
+    pressing = ((blocked, "needs you" if blocked == 1 else "need you"), (states.count("done"), "done"),
+                (len(why or ()), "to review"), (states.count("working"), "working"))
+    parts = ["%d %s" % (count, words) for count, words in pressing if count][:1]
+    if "idle" in states:
+        parts.append("%d asleep" % states.count("idle"))
     return " · ".join(parts) or "inbox"
 
 
@@ -733,6 +799,30 @@ def show_view(socket_path, view, label):
         call(socket_path, "agent.view.set", dict(INBOX, label=label))
     else:
         call(socket_path, "agent.view.clear", {"source": VIEW_SOURCE})
+
+
+def mark(socket_path, state_dir, pane, what):
+    """Put one of MARKS on the agent in `pane`, for the running updater to read
+    on its next look. A second "hold" takes the first away. Marks of agents
+    that have gone go too."""
+    agents = call(socket_path, "session.snapshot", {})["snapshot"].get("agents") or []
+    here = {kept_as(agent): agent for agent in agents}
+    who = next((who for who, agent in here.items() if agent["pane_id"] == pane), None)
+    if not who:
+        print("faces: no agent in this pane", file=sys.stderr)
+        return 1
+    path = marks_path(state_dir, socket_path)
+    marks = {key: entry for key, entry in load_marks(path).items() if key in here}
+    if what == "hold" and marks.get(who, [None])[0] == "hold":
+        del marks[who]
+    elif what == "hold" or here[who].get("agent_status") != "working":     # at work there is nothing to deal with
+        marks[who] = [what, here[who].get("state_change_seq", 0)]
+    save_times(path, marks)
+    return 0
+
+
+def marks_path(state_dir, socket_path):
+    return os.path.join(state_dir, "marks-%s.json" % session_key(socket_path))
 
 
 def config_dir():
@@ -804,7 +894,8 @@ def keep_current(socket_path, config, state_dir, sleep, clock, git, now=time.tim
         choice, view = read_choice(config), read_view(config)
         up = awake.update(snapshot, read_minutes(config) * 60)
         ages = since.update(snapshot, awake.rested)
-        label = panel_label(snapshot, up) if view == "inbox" else None
+        up, why, dealt = standing(snapshot, up, load_marks(marks_path(state_dir, socket_path)), git)
+        label = panel_label(snapshot, up, why, dealt) if view == "inbox" else None
         if (view, label) != shown_view:
             try:
                 show_view(socket_path, view, label)
@@ -817,11 +908,11 @@ def keep_current(socket_path, config, state_dir, sleep, clock, git, now=time.tim
         want = {key: {TOKEN: text} for key, text in faces.items()}
         branches, children_working = trees(snapshot, choice, frame)
         working = working or children_working
-        for key, lines in list(described(snapshot, choice, git.line, up, git.progress, ages).items()) + list(branches.items()):
+        for key, lines in list(described(snapshot, choice, git.line, up, git.progress, ages, why).items()) + list(branches.items()):
             want.setdefault(key, {}).update(lines)
         fade(snapshot, want, up, ages)
         want = identity.apply(snapshot, want, colors.assign(workspaces))
-        for key, marks in rest_marks(snapshot, up, awake.rested, now()).items():
+        for key, marks in rest_marks(snapshot, up, awake.rested, now(), dealt).items():
             want.setdefault(key, {}).update(marks)
         due = {kind for kind, since in renewed.items() if clock() - since >= REFRESH_SECONDS[kind]}   # renew before the deadline
         for kind in due:
@@ -891,11 +982,13 @@ def pick(config):
 
 def main(argv):
     command = argv[1] if len(argv) > 1 else "run"
-    if command == "run":
+    if command == "run" or command in MARKS:
         socket_path = os.environ.get("HERDR_SOCKET_PATH")
         state_dir = os.environ.get("HERDR_PLUGIN_STATE_DIR")
         if not socket_path or not state_dir:
-            raise SystemExit("faces: run is started by Herdr (it needs HERDR_SOCKET_PATH and HERDR_PLUGIN_STATE_DIR)")
+            raise SystemExit("faces: %s is started by Herdr (it needs HERDR_SOCKET_PATH and HERDR_PLUGIN_STATE_DIR)" % command)
+        if command in MARKS:
+            return mark(socket_path, state_dir, os.environ.get("HERDR_PANE_ID"), command)
         return run(socket_path, config_dir(), state_dir)
     if command == "pick":
         return pick(config_dir())

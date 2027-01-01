@@ -40,3 +40,16 @@ id = "view"
 title = "Agents panel: inbox or all agents"
 contexts = ["global"]
 command = ["python3", "faces.py", "view", "toggle"]
+
+# On the focused pane's agent. The running copy reads the mark on its next look.
+[[actions]]
+id = "hold"
+title = "Hold the agent in the inbox, or let it go"
+contexts = ["global"]
+command = ["python3", "faces.py", "hold"]
+
+[[actions]]
+id = "dealt"
+title = "Dealt with: out of the inbox until the agent's state changes"
+contexts = ["global"]
+command = ["python3", "faces.py", "dealt"]

@@ -96,8 +96,7 @@ remove_worktree = "prefix+shift+w"
 goto = "prefix+f"
 # Step through the Agents sidebar in its order. prefix Shift-i switches it
 # between all agents, grouped by space as [ui] sorts them, and the inbox (the
-# faces plugin's default): needs-you first, without agents that finished over a
-# day ago.
+# faces plugin's default): needs-you first, without agents that have settled.
 next_agent = "prefix+a"
 previous_agent = "prefix+shift+a"
 open_notification_target = "prefix+shift+o"
@@ -156,6 +155,19 @@ key = "prefix+shift+i"
 type = "plugin_action"
 command = "dotfiles.faces.view"
 description = "agents panel: inbox or all agents"
+
+# A mark on the focused pane's agent (faces plugin, `faces.py hold` and `dealt`).
+[[keys.command]]
+key = "prefix+m"
+type = "plugin_action"
+command = "dotfiles.faces.hold"
+description = "hold the agent in the inbox, or let it go"
+
+[[keys.command]]
+key = "prefix+shift+m"
+type = "plugin_action"
+command = "dotfiles.faces.dealt"
+description = "dealt with: out of the inbox until its state changes"
 
 [[keys.command]]
 key = "prefix+o"
