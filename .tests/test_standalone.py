@@ -492,8 +492,8 @@ class MacosDepsTest(unittest.TestCase):
 
 
 class UbuntuDepsTest(unittest.TestCase):
-    """.tests/ubuntu-deps.sh with stand-ins for each command that would reach
-    the network or the machine: `sudo` runs curl alone, which downloads nothing."""
+    """.tests/ubuntu-deps.sh with a stand-in for each command it runs, and no
+    other on PATH: `sudo` runs curl alone, which downloads nothing."""
 
     def run_script(self, failing_download):
         temp = tempfile.TemporaryDirectory()
@@ -501,12 +501,15 @@ class UbuntuDepsTest(unittest.TestCase):
         folder = Path(temp.name).resolve()
         stubs = folder / "stubs"
         stubs.mkdir()
-        for name, text in {"id": "echo 1000", "sudo": '[ "$1" != curl ] || exec "$@"', "tar": "exit 0",
+        for name, text in {"id": "echo 1000", "uname": "echo x86_64", "mkdir": "", "tar": "",
+                           "sudo": '[ "$1" != curl ] || exec "$@"',
                            "curl": f'case "$*" in *"{failing_download}"*) exit 22 ;; esac'}.items():
             (stubs / name).write_text(f"#!/bin/sh\n{text}\n")
             (stubs / name).chmod(0o755)
-        env = {"PATH": f"{stubs}:/usr/bin:/bin", "HOME": str(folder), "FONTS_DIR": str(folder / "fonts")}
-        return subprocess.run(["sh", str(REPO / ".tests/ubuntu-deps.sh")], env=env, capture_output=True, text=True)
+        # Relative: a colon in the folder's own path would split it, and end at the system's sudo.
+        env = {"PATH": "stubs", "HOME": str(folder)}
+        return subprocess.run(["/bin/sh", str(REPO / ".tests/ubuntu-deps.sh")], cwd=folder, env=env,
+                              capture_output=True, text=True)
 
     def test_a_failed_tree_sitter_download_fails_it(self):
         self.assertEqual(self.run_script("no such download").returncode, 0)

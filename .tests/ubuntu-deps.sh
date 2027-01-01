@@ -19,7 +19,7 @@ esac
 releases=https://github.com
 curl -fsSL "$releases/neovim/neovim/releases/latest/download/nvim-linux-$nvim_arch.tar.gz" | $sudo tar -xz -C /opt
 $sudo ln -sf "/opt/nvim-linux-$nvim_arch/bin/nvim" /usr/local/bin/nvim
-# Not in a pipe: gunzip's end would hide a download that failed.
+# Not in a pipe: that ends as its last command does, also when the download failed.
 $sudo curl -fsSL -o /usr/local/bin/tree-sitter.gz \
 	"$releases/tree-sitter/tree-sitter/releases/latest/download/tree-sitter-linux-$ts_arch.gz"
 $sudo gunzip -f /usr/local/bin/tree-sitter.gz
