@@ -15,9 +15,14 @@ if [ -z "$real" ]; then
 	echo "mosh-server: Homebrew's is not installed (brew install mosh)" >&2
 	exit 127
 fi
-if [ "${1:-}" != new ]; then
-	exec "$real" "$@"
-fi
+case ${1:-} in
+new) ;;
+-h | --help | --version) exec "$real" "$1" ;;
+*) # mosh's old form, [ADDRESS [PORT]], has no -s: it binds ADDRESS, or every network.
+	echo "mosh-server: only \"mosh-server new\" starts a session here" >&2
+	exit 1
+	;;
+esac
 shift
 # Rotate through the arguments once, dropping the app's bind choice. After
 # --, the command to run is left as it is.
@@ -37,6 +42,17 @@ while [ "$seen" -lt "$count" ]; do
 		drop=0
 		continue
 	fi
+	case $arg in
+	-[sv]*) # -vi ADDRESS is -v -i ADDRESS.
+		flags=${arg%%[!-sv]*}
+		case ${arg#"$flags"} in
+		i*)
+			set -- "$@" "$flags"
+			arg=-${arg#"$flags"}
+			;;
+		esac
+		;;
+	esac
 	case $arg in
 	--)
 		command=1
