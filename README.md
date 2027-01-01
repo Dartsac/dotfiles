@@ -234,7 +234,9 @@ override, in a block of its own after the file's opening comment:
 | `~/.config/fish/config-local.fish`        | Tide's colors, from `tide-dracula-pro.fish.template`      |
 
 Each run rewrites the block and keeps every other line, so a setting after
-the block wins over it. A package that is not stowed is left alone. To switch
+the block wins over it. An override that is a symlink stays one: the block
+goes into the file it links to, unless that is a file of this repository that
+git does not ignore. A package that is not stowed is left alone. To switch
 variants, change the block's `theme =` line, or add one after the block, then
 run `theme-sync` and reload each app; on macOS, restart Ghostty if it shows
 Herdr's characters (below). theme-sync and Neovim take the variant

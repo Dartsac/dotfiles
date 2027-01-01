@@ -281,13 +281,34 @@ def with_block(path, block):
     return before + ("\n" if before else "") + block + ("\n" if after[:1] not in ("", "\n") else "") + after
 
 
+def would_be_committed(path):
+    """Whether `path` is in this repository, in any of its worktrees, and git
+    does not say that it ignores it. Its folder is there."""
+    def git(folder, *args):
+        return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True)
+
+    def repository(folder):
+        common = git(folder, "rev-parse", "--git-common-dir").stdout.strip()
+        return (folder / common).resolve() if common else None
+
+    if not shutil.which("git"):
+        return path.is_relative_to(REPO)
+    common = repository(path.parent)
+    ours = path.is_relative_to(REPO) or (common is not None and common == repository(REPO))
+    return ours and git(path.parent, "check-ignore", "-q", str(path)).returncode != 0
+
+
 def link_target(link):
     """The file that the local override `link`, a symlink, goes to, there yet
     or not; None, having said why, where theme-sync must not write it."""
     target = link.resolve()
-    if target.parent.is_dir():
+    if not target.parent.is_dir():
+        why = "and there is no such folder"
+    elif would_be_committed(target):
+        why = "which git does not ignore (paid theme, keep out of git)"
+    else:
         return target
-    print(f"theme-sync: {link} is left alone: it links to {target}, and there is no such folder")
+    print(f"theme-sync: {link} is left alone: it links to {target}, {why}")
     return None
 
 
