@@ -36,7 +36,7 @@ Budget limits are stored by provider in `~/.pi/agent/compact-footer.json` (or Pi
 
 ## Limitations
 
-The installed pi-usage extension has no public structured quota event, so this adapter parses its compact display status. Changed upstream formats remain visible as raw text; rounded reset durations remain approximate. It cannot obtain Gemini account quota from this data source. No fabricated account limits are used.
+The installed pi-usage extension has no public structured quota event, so this adapter parses its compact display status. A window in a changed format remains visible as raw text, while a changed provider label reads as no quota data; rounded reset durations remain approximate. It cannot obtain Gemini account quota from this data source. No fabricated account limits are used.
 
 pi-rewind's checkpoint count is shown right-aligned on the second line with a ↺ icon (replacing its `◆`) instead of taking its own row; it is hidden if the terminal is too narrow to fit it. Other extensions' operational statuses remain visible below the two main lines. Narrow terminals truncate lines safely. The normal Pi footer can be restored with `/compact-footer` or by removing this extension directory.
 

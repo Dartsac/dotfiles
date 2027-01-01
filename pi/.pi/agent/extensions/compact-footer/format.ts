@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 
 // pi-usage's footer is a display-only compatibility interface, not a structured API.
-// Keep unknown formats visible rather than guessing or reporting zero usage.
+// Keep windows of an unknown format visible rather than guessing or reporting zero usage.
 export function plain(text: string): string {
   return stripVTControlCharacters(text).replace(/[\r\n\t]/g, " ");
 }
