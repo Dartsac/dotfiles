@@ -244,6 +244,21 @@ test("/limit-resume cancels the wait", async (t) => {
   assert.equal(pi.sent.length, 0);
 });
 
+test("once the message to continue is sent, neither /limit-resume nor another model ends the wait", async (t) => {
+  const pi = load(t);
+  await pi.fail(ANTHROPIC_429, rejected(HOUR));
+  while (pi.sent.length < 1) pi.pass(15_000);
+  pi.setIdle(false); // Pi prepares the turn, and nothing here stops it
+  const told = pi.told.length;
+  await pi.cancel();
+  assert.match(pi.notices.at(-1)!, /already sent/);
+  await pi.emit("model_select");
+  assert.equal(pi.told.length, told);
+  pi.setIdle(true); // the preparation failed
+  pi.pass(MINUTE);
+  assert.deepEqual(pi.told.slice(told), [{ cancelled: false }]);
+});
+
 test("a compaction running at the reset is waited for", async (t) => {
   const pi = load(t);
   await pi.fail(ANTHROPIC_429, rejected(HOUR));

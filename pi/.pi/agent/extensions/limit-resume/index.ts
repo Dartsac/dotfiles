@@ -60,17 +60,19 @@ export default function (pi: ExtensionAPI) {
   let firstFailure: number | undefined;
   let waits = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
+  let sent = false; // whether the wait's message is sent, and `timer` only watches for its turn
 
   function startCountAgain() {
     firstFailure = undefined;
     waits = 0;
   }
 
-  /** `cancelled`: whether the owner ended the wait. Left out, nobody is told: a turn starts or the session ends, which they hear of themselves. */
+  /** `cancelled`: whether the owner ended the wait. Left out, nobody is told: a turn starts or the session ends, which they hear of themselves. Once the message is sent, the owner can no longer end it here. */
   function stopWaiting(ctx: ExtensionContext, cancelled?: boolean) {
-    if (!timer) return;
+    if (!timer || (sent && cancelled)) return;
     clearInterval(timer);
     timer = undefined;
+    sent = false;
     if (cancelled !== undefined) pi.events.emit(`${NAME}:waiting`, { cancelled });
     try { ctx.ui.setStatus(NAME, undefined); } catch { /* the session is gone, and its footer with it */ }
   }
@@ -94,6 +96,7 @@ export default function (pi: ExtensionAPI) {
           }
         }, CHECK_EVERY);
         timer.unref?.();
+        sent = true;
         pi.sendMessage(
           { customType: NAME, content: "The provider's limit that stopped the last request should be over. Continue from where you stopped.", display: true },
           { triggerTurn: true },
@@ -154,7 +157,8 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand(NAME, {
     description: "Cancel the wait for a usage limit to reset",
     handler: async (_args, ctx) => {
-      ctx.ui.notify(timer ? "Not continuing by itself." : "No wait to cancel.", "info");
+      ctx.ui.notify(sent ? "The message to continue is already sent. Escape stops its turn once it runs."
+        : timer ? "Not continuing by itself." : "No wait to cancel.", "info");
       stopWaiting(ctx, true);
     },
   });
