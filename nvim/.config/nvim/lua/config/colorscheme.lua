@@ -31,7 +31,7 @@ local function ghostty_theme()
 	for _, config in ipairs(GHOSTTY_CONFIGS) do
 		local ok, lines = pcall(vim.fn.readfile, vim.fn.expand(config))
 		for _, line in ipairs(ok and lines or {}) do
-			found = line:match("^theme%s*=%s*(.+)$") or found
+			found = line:match("^%s*theme%s*=%s*(.+)$") or found
 		end
 	end
 	return found and vim.trim(found)
