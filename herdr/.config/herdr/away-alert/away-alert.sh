@@ -1,6 +1,6 @@
 #!/bin/sh
 # A revalidated, deduplicated away-only card. Native Herdr supplies the sound.
-# Hammerspoon watches the delivered identity and removes resolved/stale cards.
+# Hammerspoon watches the agent and removes resolved/stale cards.
 set -eu
 
 event=${HERDR_PLUGIN_EVENT_JSON:-'{}'}
@@ -27,7 +27,7 @@ if [ "$status" = blocked ]; then
   exit 0
  fi
  fields=$(printf '%s' "$info" | jq -r '.result.agent | @sh "
-  terminal=\(.terminal_id) completion=\("") attention=\(.tokens["attention-id"] // "")
+  terminal=\(.terminal_id) completion=\("")
   title=\(.tokens["attention-title"] // "") detail=\(.tokens.activity // "")
   identity=\("blocked-" + (.tokens["attention-id"] // (.state_change_seq | tostring)))"')
 else
@@ -35,7 +35,7 @@ else
   select(.agent_status == "idle" or .agent_status == "done") |
   select(.completion_seq != null and .completion_seq == .state_change_seq) |
   @sh "terminal=\(.terminal_id) completion=\(.completion_seq | tostring)
-   attention=\("") title=\(.tokens["completion-title"] // "")
+   title=\(.tokens["completion-title"] // "")
    detail=\(if .tokens["completion-title"] then .tokens.activity // "" else "" end)
    identity=\("completion-" + (.completion_seq | tostring))"')
  if [ -z "$fields" ]; then
@@ -70,11 +70,11 @@ body=$label
 [ -z "$detail" ] || body="$label · $detail"
 url=$(jq -rn --arg status "$status" --arg title "$title" --arg body "$body" \
  --arg workspace "$workspace" --arg pane "$pane" --arg socket "${HERDR_SOCKET_PATH:-}" \
- --arg terminal "$terminal" --arg completion "$completion" --arg attention "$attention" \
+ --arg terminal "$terminal" --arg completion "$completion" \
  '"hammerspoon://herdr-alert?" + ([
   ["status", $status], ["title", $title], ["body", $body], ["workspace", $workspace],
   ["pane", $pane], ["socket", $socket], ["terminal", $terminal],
-  ["completion", $completion], ["attention", $attention]
+  ["completion", $completion]
  ] | map("\(.[0])=\(.[1] | @uri)") | join("&"))')
 open -g "$url"
 printf '%s\n' "$identity" >"$ledger"
