@@ -550,8 +550,8 @@ class LinuxShTest(unittest.TestCase):
 class RootTest(unittest.TestCase):
     """The check and the tests load ./install and theme-sync as modules, and
     Python keeps a module's bytecode in a __pycache__ folder beside it: at the
-    repository's root, where every folder that is not hidden is a package, so
-    `stow */` links packages only (README.md, Package layout)."""
+    repository's root, where `stow */` takes every folder that is not hidden
+    for a package (README.md, Package layout)."""
 
     def test_loading_each_of_the_tests_files_adds_nothing_to_the_root(self):
         temp = tempfile.TemporaryDirectory()
