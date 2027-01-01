@@ -10,7 +10,7 @@ is taken away only when its agent's new task has nothing to make a name of.
 import re
 import unicodedata
 
-from kept import kept_as, load_times, save_times
+from kept import load_times, save_times
 
 NAME_LIMIT = 32              # Herdr takes ^[a-z][a-z0-9_-]{0,31}$, once in a session
 
@@ -32,6 +32,11 @@ def numbered(name, number):
     return name[:NAME_LIMIT - len(end)].rstrip("-_") + end
 
 
+def known_by(agent):
+    """What a given name is kept under: the terminal alone, as a pane that moves to another space gets a new id."""
+    return agent.get("terminal_id") or agent["pane_id"]
+
+
 class AgentNames:
     """Which agents to name, and which names are this updater's to change.
 
@@ -41,18 +46,19 @@ class AgentNames:
 
     def __init__(self, path):
         self.path, self.refused, self.who, self.tasks = path, {}, {}, {}
-        # {agent (kept_as): [the name it was given here, its task's own name then]}
-        self.given = {who: entry for who, entry in load_times(path).items() if isinstance(entry, list) and len(entry) == 2}
+        # {agent (known_by): [the name it was given here, its task's own name then]}
+        # A file from before known_by has the pane in front of the terminal.
+        self.given = {who.split(" ")[-1]: entry for who, entry in load_times(path).items() if isinstance(entry, list) and len(entry) == 2}
 
     def due(self, snapshot):
         """{pane id: the name its agent should get now, None for none}."""
         agents = snapshot.get("agents") or []
         taken = {a["name"] for a in agents if a.get("name")}
-        self.who = {a["pane_id"]: kept_as(a) for a in agents}
-        given = {kept_as(a): self.given[kept_as(a)] for a in agents if a.get("name") and self.given.get(kept_as(a), [None])[0] == a["name"]}
+        self.who = {a["pane_id"]: known_by(a) for a in agents}
+        given = {known_by(a): self.given[known_by(a)] for a in agents if a.get("name") and self.given.get(known_by(a), [None])[0] == a["name"]}
         due = {}
         for agent in agents:
-            pane, who, has = agent["pane_id"], kept_as(agent), agent.get("name")
+            pane, who, has = agent["pane_id"], known_by(agent), agent.get("name")
             task = (agent.get("tokens") or {}).get("topic")
             name = self.tasks[pane] = name_for(task)
             if has and has == name:
