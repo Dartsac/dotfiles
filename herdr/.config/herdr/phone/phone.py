@@ -798,20 +798,25 @@ def push(paths, args):
     config_dir = push_config_dir(herdr)
     if not config_dir:
         raise SystemExit(f"phone.py: the plugin {PLUGIN_ID} is not linked: run phone.py setup first")
-    current = alert.load_config(config_dir)
     action = args[0] if args else None
+    if action == "off":
+        path = Path(config_dir) / alert.CONFIG_NAME
+        if path.exists():
+            path.unlink()
+        print("phone alerts are off")
+        return 0
+    try:
+        current = alert.load_config(config_dir)
+    except alert.PushError:
+        if action not in ("moshi", "ntfy"):
+            raise
+        current = None  # choosing a service replaces a setting that cannot be used
     if action is None:
         if not current:
             print("phone alerts are off")
         else:
             shown = {k: ("<set>" if k == "token" else v) for k, v in current.items()}
             print(json.dumps(shown, indent=2))
-        return 0
-    if action == "off":
-        path = Path(config_dir) / alert.CONFIG_NAME
-        if path.exists():
-            path.unlink()
-        print("phone alerts are off")
         return 0
     if action == "test":
         if not current:
