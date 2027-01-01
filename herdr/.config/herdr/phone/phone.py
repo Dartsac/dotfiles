@@ -139,7 +139,8 @@ def interface_addresses(ifconfig_output):
 class Addresses:
     """This Mac's Tailscale addresses that an interface holds now: the ones the
     server can bind. `ifconfig` is read at every call (a few milliseconds);
-    `tailscale ip` only when the tailnet addresses on the interfaces change."""
+    `tailscale ip` only when the tailnet addresses on the interfaces change, and
+    again while it fails: until it answers, the addresses it last gave stay."""
 
     def __init__(self, runner=None):
         self.run = runner or run
@@ -148,20 +149,21 @@ class Addresses:
 
     def __call__(self):
         held = {a for a in interface_addresses(self.run(["/sbin/ifconfig"]).stdout) if in_tailnet(a)}
-        if held != self.held:
-            self.held = held
-            self.wanted = []
+        if not held:
+            self.held, self.wanted = held, []  # Tailscale is off: there is nothing to ask
+        elif held != self.held:
             binary = tailscale_binary()
-            if binary:
-                result = self.run([binary, "ip"])
-                if result.returncode == 0:
-                    for word in result.stdout.split():
-                        try:
-                            address = ipaddress.ip_address(word)
-                        except ValueError:
-                            continue
-                        if in_tailnet(address):
-                            self.wanted.append(address)
+            result = self.run([binary, "ip"]) if binary else None
+            if result and result.returncode == 0:
+                self.held = held
+                self.wanted = []
+                for word in result.stdout.split():
+                    try:
+                        address = ipaddress.ip_address(word)
+                    except ValueError:
+                        continue
+                    if in_tailnet(address):
+                        self.wanted.append(address)
         return [a for a in self.wanted if a in held]
 
 
