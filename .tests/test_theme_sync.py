@@ -377,6 +377,27 @@ class OverlayTest(unittest.TestCase):
         self.assertIn(self.pro["comment"], kept.read_text())
         self.assertIn("everything is up to date", self.theme_sync())
 
+    def test_an_override_linked_to_a_file_not_there_yet_keeps_the_link_and_the_file_is_made(self):
+        link, kept = self.config / "tmux/tmux.local.conf", self.home / "kept/tmux.conf"
+        kept.parent.mkdir()
+        link.symlink_to(kept)
+
+        self.theme_sync()
+
+        self.assertTrue(link.is_symlink())
+        self.assertIn(self.pro["comment"], kept.read_text())
+
+    def test_an_override_linked_into_a_folder_not_there_is_left_alone(self):
+        link, kept = self.config / "tmux/tmux.local.conf", self.home / "unplugged/tmux.conf"
+        link.symlink_to(kept)
+
+        output = self.theme_sync()
+
+        self.assertTrue(link.is_symlink())
+        self.assertFalse(kept.parent.exists())
+        self.assertIn(f"{link} is left alone", output)
+        self.assertIn(self.pro["green"], self.read("fish/config-local.fish"))
+
     def test_check_names_each_override_it_would_change_and_writes_nothing(self):
         overrides = self.owner_overrides()
 
