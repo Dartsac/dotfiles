@@ -493,6 +493,50 @@ class PreCommitHookTest(ThrowawayRepo):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("runner ran with --staged", result.stderr)
 
+    def pi_install(self):
+        """A Pi release in the home as the runner looks for it, with empty
+        packages and a jiti that loads a .ts file as the JavaScript it holds."""
+        install = self.home / ".pi/agent/install"
+        modules = install / "releases/1/node_modules"
+        pi = modules / "@earendil-works"
+        hooks = "export const load = (url, context, next) => next(url, url.endsWith('.ts') ? { ...context, format: 'module' } : context);"
+        for path, text in {
+            install / "current-version": "1\n",
+            modules / "jiti/lib/jiti-register.mjs":
+                f'import {{ register }} from "node:module";\nregister("data:text/javascript," + encodeURIComponent({json.dumps(hooks)}));\n',
+            pi / "pi-coding-agent/dist/index.js": "",
+            pi / "pi-coding-agent/dist/core/extensions/pi-ai-extension-view.js": "",
+            pi / "pi-agent-core/dist/index.js": "",
+            pi / "pi-tui/dist/index.js": "",
+        }.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_hook_runs_a_pi_extensions_tests_when_one_of_its_files_is_deleted_or_moved_away(self):
+        self.pi_install()
+        timing, other = "pi/.pi/agent/extensions/timing", "pi/.pi/agent/extensions/other"
+        timer = "export const second = 1000;\n"
+        before = self.commit({
+            ".tests/pi-extensions.mjs": (THEME_SYNC.parent / ".tests/pi-extensions.mjs").read_text(),
+            f"{other}/index.ts": "\n",
+            f"{timing}/timer.ts": timer,
+            f"{timing}/timer.test.ts": 'import { second } from "./timer.ts";\nif (second !== 1000) throw new Error("not a second");\n',
+        })
+        for change, files, refused in (
+            ("another file added", {f"{timing}/index.ts": "\n"}, False),
+            ("a file deleted", {f"{timing}/timer.ts": None}, True),
+            ("a file moved to another extension", {f"{timing}/timer.ts": None, f"{other}/timer.ts": timer}, True),
+            ("the whole extension deleted", {f"{timing}/timer.ts": None, f"{timing}/timer.test.ts": None}, False),
+        ):
+            with self.subTest(change):
+                result = self.commit_with_hook(files)
+
+                self.assertEqual(result.returncode != 0, refused, result.stdout + result.stderr)
+                if refused:
+                    self.assertIn("ERR_MODULE_NOT_FOUND", result.stdout + result.stderr)
+            self.git("reset", "-q", "--hard", before)
+
     def local_herdr_test(self, name, text):
         """A Herdr test as the owner's checkout has it: on disk, never in git."""
         path = self.repo / "herdr/.config/herdr/tests" / name

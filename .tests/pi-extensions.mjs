@@ -46,9 +46,12 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
-/** Extension directories with staged changes, as path prefixes such as "focus/". */
+/**
+ * Extension directories with staged changes, as path prefixes such as "focus/". A deleted file is a change,
+ * and so is one moved away (--no-renames lists both of its paths): the rest may still import it.
+ */
 function stagedDirectories() {
-  const diff = spawnSync("git", ["-C", repo, "diff", "--cached", "--name-only", "--diff-filter=ACMR", "--", extensionsPath], { encoding: "utf8" });
+  const diff = spawnSync("git", ["-C", repo, "diff", "--cached", "--name-only", "--no-renames", "--", extensionsPath], { encoding: "utf8" });
   const names = diff.stdout.split("\n").map((path) => path.slice(extensionsPath.length + 1).split("/")).filter((parts) => parts.length > 1);
   return [...new Set(names.map(([directory]) => `${directory}/`))];
 }
