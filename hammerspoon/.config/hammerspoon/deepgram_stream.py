@@ -143,9 +143,12 @@ def transcribe(wav_bytes, key):
 
 
 def keep(wav_bytes):
-    """Save audio that has no transcript yet; replaces any older kept audio."""
+    """Save audio that has no transcript yet, readable by you alone; replaces any
+    older kept audio."""
     KEPT_PATH.parent.mkdir(parents=True, exist_ok=True)
     tmp = KEPT_PATH.with_suffix(".tmp")
+    tmp.touch(mode=0o600)
+    tmp.chmod(0o600)  # one left by an interrupted save keeps its mode
     tmp.write_bytes(wav_bytes)
     tmp.replace(KEPT_PATH)
 
