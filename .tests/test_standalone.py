@@ -8,6 +8,8 @@ would otherwise run for them.
 Its run(): a command that runs out of time fails and names what is still
 running, so a hang says what it is waiting for.
 
+Its run_in_terminal(): a tool that ends before its awaited screen fails.
+
 Its packages, checked several at once: each failure is counted, and what each
 said is shown.
 
@@ -106,6 +108,25 @@ class RunTest(unittest.TestCase):
         self.assertIn("a stuck command: still running after 2s", message)
         self.assertIn("sleep 302", message)  # the command itself
         self.assertIn("sleep 301", message)  # what the server it started waits on
+
+
+class RunInTerminalTest(unittest.TestCase):
+    READY = (re.compile(b"ready"), "ready line")
+
+    def run_in_terminal(self, script):
+        """Run a shell script as a full-screen tool that Enter ends."""
+        return standalone.run_in_terminal(["sh", "-c", script], {"PATH": os.environ["PATH"]}, "/", "a tool",
+                                          keys=b"\r", wait_for=self.READY)
+
+    def test_a_tool_that_draws_the_awaited_screen_and_ends_on_its_keys_passes(self):
+        self.assertIn("ready", self.run_in_terminal("echo ready; read -r key"))
+
+    def test_a_tool_that_ends_well_before_the_awaited_screen_fails(self):
+        with self.assertRaises(standalone.Failed) as failed:
+            self.run_in_terminal("sleep 0.2")
+
+        self.assertIn("a tool: exit 0 before", str(failed.exception))
+        self.assertIn("ready line", str(failed.exception))
 
 
 class CheckAtOnceTest(unittest.TestCase):

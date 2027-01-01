@@ -312,7 +312,8 @@ def run_in_terminal(args, env, cwd, what, keys, wait_for=None):
     background job has worked it out) names in `wait_for` what the screen must
     hold first: a pattern and what it stands for. The terminal answers the
     queries in TERMINAL_REPLIES. Fail on a non-zero exit, any error output, or
-    a screen that never holds it; return what it drew on the terminal."""
+    a screen that never holds it, also when the tool exits before; return what
+    it drew on the terminal."""
     leader, follower = pty.openpty()
     fcntl.ioctl(follower, termios.TIOCSWINSZ, struct.pack("HHHH", *TERMINAL_SIZE, 0, 0))
 
@@ -362,6 +363,9 @@ def run_in_terminal(args, env, cwd, what, keys, wait_for=None):
     if status is None:
         raise Failed(f"{what}: still running after {TERMINAL_TIMEOUT}s\n{text}{error_output}".rstrip())
     fail_unless_clean(what, status, text, error_output)
+    if wait_for and not typed:
+        raise Failed(f"{what}: exit {status} before the check typed its keys, which wait for the {wait_for[1]}; "
+                     f"the terminal showed:\n{text}".rstrip())
     return screen
 
 
