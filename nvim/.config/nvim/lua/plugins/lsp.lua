@@ -86,7 +86,7 @@ return {
 	{
 		"nvimtools/none-ls.nvim",
 		dependencies = "neovim/nvim-lspconfig",
-		event = "BufReadPre",
+		event = { "BufReadPre", "BufNewFile" },
 		config = function()
 			require("lsp.null-ls").setup()
 		end,
