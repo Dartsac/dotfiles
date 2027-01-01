@@ -51,6 +51,7 @@ class PushError(Exception):
 
 class Undelivered(PushError):
     """The service was not reached, or cannot take a push now: a later try can work."""
+    change = None  # the agent's state change that was not pushed: (terminal, its number)
 
 
 def log(message):
@@ -229,6 +230,7 @@ def main(argv=None, env=None, run=subprocess.run, sleep=time.sleep, urlopen=None
         return 0  # off: say nothing at every status change
     # Herdr's own alert waits a second too (ui.toast.delay_seconds): never push a passing state.
     # The retries are here because Herdr sends no other event for the same finish or question.
+    tried = None
     for seconds in (1, *RETRY_SECONDS):
         sleep(seconds)
         try:
@@ -236,8 +238,9 @@ def main(argv=None, env=None, run=subprocess.run, sleep=time.sleep, urlopen=None
             if not config:
                 log("not pushed: phone alerts are off now")
                 return 0
-            return push_event(config, event, env, run, urlopen)
+            return push_event(config, event, tried, env, run, urlopen)
         except Undelivered as error:
+            tried = error.change
             log(f"not pushed: {error}")
         except PushError as error:
             log(f"not pushed: {error}")
@@ -245,9 +248,10 @@ def main(argv=None, env=None, run=subprocess.run, sleep=time.sleep, urlopen=None
     return 1
 
 
-def push_event(config, event, env, run, urlopen):
+def push_event(config, event, tried, env, run, urlopen):
     """Push the event's finish or question if it still holds and you are away: the
-    exit status. Raises PushError, as Undelivered when a later try can work."""
+    exit status. `tried` is the change an earlier try was for. Raises PushError, as
+    Undelivered when a later try can work."""
     status = event["agent_status"]
     what = "needs input" if status == "blocked" else "is done"
     is_away, why = away(config, run)
@@ -279,6 +283,12 @@ def push_event(config, event, env, run, urlopen):
         title = tokens.get("completion-title") or ""
         detail = (tokens.get("activity") or "") if title else ""
     terminal = str(agent.get("terminal_id") or "")
+    # By the state change, not the identity: a question that takes another's place while
+    # the agent stays blocked is no state change, so it has no event, and this one pushes it.
+    change = (terminal, agent.get("state_change_seq"))
+    if tried and change != tried:
+        log("not pushed: the agent has changed state since, with an event of its own")
+        return 0
     # Ids become file names only when they are this plain.
     if not SAFE_ID.match(terminal) or not SAFE_IDENTITY.match(identity):
         log("not pushed: an id it cannot use as a file name")
@@ -312,7 +322,11 @@ def push_event(config, event, env, run, urlopen):
         body = " · ".join(part for part in (label, task, detail) if part) or "Herdr"
         link = moshi_link(workspace, agent.get("tab_id"), agent.get("pane_id") or pane) \
             if config["service"] == "moshi" else None
-        send(config, title, body, link=link, urgent=status == "blocked", urlopen=urlopen)
+        try:
+            send(config, title, body, link=link, urgent=status == "blocked", urlopen=urlopen)
+        except Undelivered as error:
+            error.change = change
+            raise
         with open(ledger, "w") as f:
             f.write(identity + "\n")
         log(f"pushed ({why}): {title} · {body}")
