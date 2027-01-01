@@ -147,9 +147,9 @@ def keep(wav_bytes):
     older kept audio."""
     KEPT_PATH.parent.mkdir(parents=True, exist_ok=True)
     tmp = KEPT_PATH.with_suffix(".tmp")
-    tmp.touch(mode=0o600)
-    tmp.chmod(0o600)  # one left by an interrupted save keeps its mode
-    tmp.write_bytes(wav_bytes)
+    tmp.unlink(missing_ok=True)  # left by an interrupted save
+    with open(tmp, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as f:
+        f.write(wav_bytes)
     tmp.replace(KEPT_PATH)
 
 
