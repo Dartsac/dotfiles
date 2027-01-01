@@ -179,10 +179,11 @@ local function herdr(binary, socket, commands)
 	task:start()
 end
 
--- The herdr client attached to a session is the process whose Unix socket is
--- connected to one of the endpoints lsof lists under the session's
--- herdr-client.sock. Both ends are herdr processes, so lsof lists only those. Columns: COMMAND PID USER FD TYPE DEVICE SIZE/OFF NAME.
-local function clientPid(lsofOutput, clientSocket)
+-- The herdr clients attached to a session are the processes whose Unix socket
+-- is connected to one of the endpoints lsof lists under the session's
+-- herdr-client.sock. Both ends are herdr processes, so lsof lists only those.
+-- Columns: COMMAND PID USER FD TYPE DEVICE SIZE/OFF NAME.
+local function clientPids(lsofOutput, clientSocket)
 	local endpoints, peers = {}, {}
 	for line in lsofOutput:gmatch("[^\n]+") do
 		local fields = {}
@@ -196,25 +197,32 @@ local function clientPid(lsofOutput, clientSocket)
 			table.insert(peers, { pid = tonumber(fields[2]), endpoint = name:sub(3) })
 		end
 	end
+	local pids, seen = {}, {}
 	for _, peer in ipairs(peers) do
-		if endpoints[peer.endpoint] then
-			return peer.pid
+		if endpoints[peer.endpoint] and not seen[peer.pid] then
+			seen[peer.pid] = true -- a client can hold its socket on two descriptors
+			table.insert(pids, peer.pid)
 		end
 	end
+	return pids
 end
 
 -- Raise the Ghostty window (and tab) showing this session: its terminal's
--- foreground process is the herdr client. If none is found, the Ghostty
--- window already brought forward stays.
+-- foreground process is a herdr client of the session. A client outside Ghostty
+-- (the phone's, over SSH or mosh) is no terminal's, and Ghostty answers with an
+-- error: the next one is tried. If none is found, the Ghostty window already
+-- brought forward stays.
 local function focusSessionWindow(socket)
 	local clientSocket = socket:gsub("herdr%.sock$", "herdr-client.sock")
 	hs.task
 		.new("/usr/sbin/lsof", function(_, stdout)
-			local pid = clientPid(stdout or "", clientSocket)
-			if pid then
-				hs.osascript.applescript(
+			for _, pid in ipairs(clientPids(stdout or "", clientSocket)) do
+				local focused = hs.osascript.applescript(
 					('tell application "Ghostty" to focus (first terminal whose pid is %d)'):format(pid)
 				)
+				if focused then
+					return
+				end
 			end
 		end, { "-nP", "-a", "-U", "-c", "herdr" })
 		:start()
