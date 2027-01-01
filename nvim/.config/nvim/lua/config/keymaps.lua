@@ -20,7 +20,7 @@ keymap("v", ">", ">gv", opts)
 -- Visual Block --
 keymap("x", "J", ":move '>+1<CR>gv=gv", opts)
 keymap("x", "K", ":move '<-2<CR>gv=gv", opts)
-keymap("x", "<leader>p", '"_dP', opts)
+keymap("x", "<leader>p", "P", opts) -- paste over the selection, keep the register
 
 -- Move between Neovim windows and tmux/herdr panes with the same keys
 -- (tmux.conf and herdr's navigate.sh pass Ctrl-h/j/k/l through to Neovim).
