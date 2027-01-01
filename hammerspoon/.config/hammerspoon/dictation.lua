@@ -549,6 +549,7 @@ local function onExit(code)
 	end
 end
 
+-- Returns whether the helper runs: one that cannot start never calls onExit.
 local function runHelper(args)
 	buffer = ""
 	task = hs.task.new(CONFIG.python, onExit, onStream, args)
@@ -560,7 +561,12 @@ local function runHelper(args)
 		DICTATION_LANGUAGE = CONFIG.language,
 		DICTATION_KEPT_PATH = CONFIG.keptPath,
 	})
-	task:start()
+	if not task:start() then
+		task = nil
+		hs.alert.show("Dictation error: cannot run " .. CONFIG.python, 4)
+		return false
+	end
+	return true
 end
 
 function M.start()
@@ -568,7 +574,9 @@ function M.start()
 		return
 	end
 	deliver = "paste"
-	runHelper({ CONFIG.script })
+	if not runHelper({ CONFIG.script }) then
+		return
+	end
 	setState("connecting")
 	startTargetPoll()
 end
@@ -600,8 +608,9 @@ function M.transcribeKept()
 		return
 	end
 	deliver = "copy"
-	runHelper({ CONFIG.script, "--kept" })
-	hs.alert.show("Transcribing kept dictation…")
+	if runHelper({ CONFIG.script, "--kept" }) then
+		hs.alert.show("Transcribing kept dictation…")
+	end
 end
 
 function M.toggle()
