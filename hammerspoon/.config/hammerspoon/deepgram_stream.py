@@ -2,6 +2,7 @@
 """
 Record microphone audio until Hammerspoon stops it, then either transcribe the
 complete recording with Deepgram Nova-3 or keep it on disk without sending it.
+A recording whose transcription fails is kept too.
 No text is emitted while recording.
 
 Usage:
@@ -14,7 +15,8 @@ Output lines:
   {"text": "Some words."}             complete transcript
   {"event": "kept"}                   recording saved to KEPT_PATH, nothing sent
   {"event": "idle_timeout"}           silence limit reached; Hammerspoon decides how to stop
-  {"event": "error", "message": ...}  something went wrong
+  {"event": "error", "message": ...}  something went wrong; with "kept": true, the
+                                      recording was saved to KEPT_PATH
 """
 
 import asyncio
@@ -141,7 +143,7 @@ def transcribe(wav_bytes, key):
 
 
 def keep(wav_bytes):
-    """Save audio that should not be sent now; replaces any older kept audio."""
+    """Save audio that has no transcript yet; replaces any older kept audio."""
     KEPT_PATH.parent.mkdir(parents=True, exist_ok=True)
     tmp = KEPT_PATH.with_suffix(".tmp")
     tmp.write_bytes(wav_bytes)
@@ -219,7 +221,12 @@ async def main():
         keep(wav_bytes)
         emit({"event": "kept"})
         return
-    text = await asyncio.to_thread(transcribe, wav_bytes, key)
+    try:
+        text = await asyncio.to_thread(transcribe, wav_bytes, key)
+    except Exception as e:
+        keep(wav_bytes)
+        emit({"event": "error", "message": str(e), "kept": True})
+        sys.exit(1)
     if text:
         emit({"text": text})
 

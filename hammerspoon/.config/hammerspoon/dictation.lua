@@ -4,7 +4,8 @@
 -- While recording, the card shows where the text will go (app and window, or
 -- NO TEXT FIELD) and an outline marks the focused text field. Stopping with no
 -- text field focused sends nothing to Deepgram: the audio is kept on disk and
--- the kept-recording hotkey transcribes it to the clipboard.
+-- the kept-recording hotkey transcribes it to the clipboard. Audio whose
+-- transcription failed is kept in the same way.
 
 local target = require("dictation_target")
 
@@ -498,7 +499,11 @@ local function handle(msg)
 		hs.alert.show("Dictation stopped (silence)")
 		M.stop()
 	elseif msg.event == "error" then
-		hs.alert.show("Dictation error: " .. tostring(msg.message), 4)
+		local text = "Dictation error: " .. tostring(msg.message)
+		if msg.kept then
+			text = text .. "\nRecording kept: " .. keptKeyLabel() .. " transcribes it to the clipboard."
+		end
+		hs.alert.show(text, 4)
 	end
 end
 

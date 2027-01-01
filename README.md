@@ -140,7 +140,8 @@ window, or NO TEXT FIELD. When you stop, the recording goes to Deepgram's
 Nova-3 model, with long pauses shortened, and the transcript is pasted into
 the focused text field; the clipboard is restored afterwards. With no text
 field focused, nothing is sent: the recording stays on disk, and Shift with
-the same key transcribes it to the clipboard. A minute of silence stops it.
+the same key transcribes it to the clipboard. A recording whose transcription
+fails stays there too. A minute of silence stops it.
 
 It needs:
 
