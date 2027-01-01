@@ -26,6 +26,11 @@ function readStatus(dir) {
   try { return JSON.parse(fs.readFileSync(path.join(dir, "status.json"), "utf8")); } catch { return undefined; }
 }
 
+// The state of one step of a run of several. pi-subagents leaves a step that
+// never started `pending` when the run fails or is paused before it: no step
+// outlives its run, so that one ended as the run did.
+const stepState = (root, step) => isLive(step?.status) && !isLive(root.state) ? root.state : step?.status ?? root.state;
+
 const nonEmpty = value => typeof value === "string" && value ? value : undefined;
 
 // None when `parent` is missing or was not given.
@@ -95,7 +100,7 @@ function childrenOf(all, owned) {
         });
       } else {
         const several = (root.steps?.length ?? 0) > 1;
-        const state = several ? (step.status ?? root.state) : root.state;
+        const state = several ? stepState(root, step) : root.state;
         children.push({
           key: several ? `${root.runId}#${index}` : root.runId, runId: root.runId,
           asyncDir: dir, roots, index, session: root.sessionId,
@@ -284,7 +289,7 @@ export function readChild(asyncRoot, key) {
   if (!RUN_ID.test(runId)) return undefined;
   const status = readStatus(path.join(asyncRoot, runId));
   if (!status) return undefined;
-  const state = index === undefined ? status.state : status.steps?.[Number(index)]?.status ?? status.state;
+  const state = index === undefined ? status.state : stepState(status, status.steps?.[Number(index)]);
   return typeof state === "string" ? { key, runId, state } : undefined;
 }
 
