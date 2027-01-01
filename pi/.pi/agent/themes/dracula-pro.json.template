@@ -16,9 +16,9 @@
     "bgLight": "{{bglight}}",
     "bgLighter": "{{bglighter}}",
     "bgDark": "{{bgdark}}",
-    "bgGreenTint": "#243124",
-    "bgRedTint": "#342124",
-    "bgPurpleTint": "#282130"
+    "bgGreenTint": "{{bgdark+green:10}}",
+    "bgRedTint": "{{bgdark+red:10}}",
+    "bgPurpleTint": "{{bgdark+purple:10}}"
   },
   "colors": {
     "accent": "purple",
