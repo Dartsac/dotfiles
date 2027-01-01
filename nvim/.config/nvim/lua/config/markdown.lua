@@ -517,7 +517,7 @@ function M.link_at(line, col)
 end
 
 local function slug(text)
-	return (text:lower():gsub("[^%w%s%-_]", ""):gsub("%s+", "-"))
+	return (text:lower():gsub("[^%w%s%-_]", ""):gsub("%s", "-"))
 end
 
 local function open_local(link, bufnr)
