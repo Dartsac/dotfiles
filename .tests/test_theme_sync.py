@@ -696,7 +696,7 @@ class PreCommitHookTest(ThrowawayRepo):
             self.git("reset", "-q", "--hard", before)
 
     def local_herdr_test(self, name, text):
-        """A Herdr test that the checkout has and the commit does not touch."""
+        """Write a Herdr test into the checkout, without staging it."""
         path = self.repo / "herdr/.config/herdr/tests" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
