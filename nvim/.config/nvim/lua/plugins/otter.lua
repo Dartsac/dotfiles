@@ -19,8 +19,12 @@ return {
 		-- buffer, and makes its raft for it, code or none, so a raft is a buffer
 		-- it has taken up.
 		local function on_screen(buf)
+			-- Wiped meanwhile: setting its variable is an error since Neovim 0.13.
+			if not vim.api.nvim_buf_is_valid(buf) then
+				return
+			end
 			vim.b[buf].otter_pending = nil
-			if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].filetype ~= "markdown" then
+			if vim.bo[buf].filetype ~= "markdown" then
 				return
 			end
 			if vim.api.nvim_get_current_buf() ~= buf then
