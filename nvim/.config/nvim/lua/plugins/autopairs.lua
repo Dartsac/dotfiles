@@ -80,8 +80,9 @@ return {
 			-- Add custom rules
 			if Rule and cond then
 				npairs.add_rules({
-					-- Rule for function body braces
-					Rule("%(.*%)%s*%=$", "> {}", { "typescript", "typescriptreact", "javascript" })
+					-- `=>` after a parameter list: the function body's braces. Not at
+					-- the `=`, which a comparison after a call starts with too.
+					Rule("%(.*%)%s*%=>$", " {}", { "typescript", "typescriptreact", "javascript" })
 						:use_regex(true)
 						:set_end_pair_length(1),
 
