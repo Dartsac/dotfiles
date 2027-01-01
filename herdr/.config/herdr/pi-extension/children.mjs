@@ -381,13 +381,16 @@ export class ChildTabs {
     return new Map((snapshot?.panes ?? []).map(p => [p.pane_id, p]));
   }
 
-  // Forget tabs the owner closed: the pane is gone, or its id now belongs to a
-  // pane that isn't this child's viewer. Unchanged children make no API call,
-  // so without this a tab closed while its child runs would hold its slot.
+  // The id of a child's viewer pane now, by its tag: Herdr gives a pane moved
+  // to another workspace a new id. Undefined once the owner closed it.
+  viewerPane(key, panes) {
+    return [...panes.values()].find(p => p.tokens?.["subagent-run"] === key && p.tokens["subagent-parent"] === this.parentPane)?.pane_id;
+  }
+
+  // Forget tabs the owner closed. Unchanged children make no API call, so
+  // without this a tab closed while its child runs would hold its slot.
   forgetClosed(panes) {
-    for (const [key, entry] of [...this.tabs]) {
-      if (panes.get(entry.pane)?.tokens?.["subagent-run"] !== key) this.tabs.delete(key);
-    }
+    for (const key of [...this.tabs.keys()]) if (!this.viewerPane(key, panes)) this.tabs.delete(key);
   }
 
   // Remove an ended child's viewer. Close the whole tab only if the viewer
@@ -435,7 +438,8 @@ export class ChildTabs {
         }
         const child = byKey.get(key) ?? this.lookup(key);
         if (!child || isLive(child.state)) continue;
-        await this.closeViewer(entry, await live());
+        const layout = await live();
+        await this.closeViewer({ pane: this.viewerPane(key, layout) }, layout);
         this.tabs.delete(key);
       } catch (error) {
         // A tab the owner closed is gone for good.
