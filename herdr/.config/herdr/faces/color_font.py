@@ -10,7 +10,6 @@ Input: a resolved palette as JSON on stdin. --output <folder> and optional
 --check. Generated fonts contain paid theme colors and never belong in git.
 """
 import argparse
-import hashlib
 from array import array
 from functools import lru_cache
 import io
@@ -28,19 +27,10 @@ from fontTools.ttLib.tables._g_l_y_f import GlyphCoordinates
 from fontTools.ttLib.tables.ttProgram import Program
 
 from characters import COLORS
+from font_name import FAMILY, FILES, TAG
 from sprites import CHARACTERS, H
 
 HERE = Path(__file__).resolve().parent
-# A running Ghostty keeps the font it has loaded: a changed file under the
-# same family name is not read again, and a sprite added since shows as "?".
-# So the name carries a tag that changes with the drawings and their colors'
-# names. Ghostty's local override names the family (a test checks that it and
-# its example name the current one); reloading Ghostty's config then loads the
-# new font, with nothing restarted. A palette's color values are not in the tag:
-# after a switch of theme variant the name is the same, and Ghostty must restart.
-TAG = hashlib.sha1(repr((sorted(COLORS.items()), CHARACTERS)).encode()).hexdigest()[:4]
-FAMILY = "Herdr Sprites Pixel " + TAG
-FILES = "HerdrSpritesPixel-%s-%%s.ttf" % TAG
 STYLES = ("Regular", "Bold", "Italic", "BoldItalic")
 PIXEL_SIZES = tuple(range(8, 97)) + (104, 112, 120, 128, 144, 160, 192)
 
