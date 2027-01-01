@@ -123,7 +123,8 @@ change their files in your clone.
 These are the owner's own: kept here for the owner's machines, not offered.
 They rely on the owner's agent tools, local Pi packages and herdr plugins,
 which an adopter cannot reproduce. `./install` lists them apart and refuses
-them without `--force`.
+them without `--force`. It does not name what they need: their manifests list
+no dependencies.
 
 | Package       | What it is                                                     | Platforms |
 | ------------- | -------------------------------------------------------------- | --------- |

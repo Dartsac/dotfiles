@@ -20,7 +20,8 @@ links a package's top-level README.*):
                   for the repository's owner, not offered)
   platforms       ["macos", "linux"]; ./install refuses it on any other
   dependencies    [{"command", "required": true|false,
-                    "hint": {"macos": ..., "linux": ...}}]
+                    "hint": {"macos": ..., "linux": ...}}]; the owner
+                  packages list none
                   A command an app keeps outside PATH also takes
                   "also_in": the folders to look in too, such as {"macos":
                   ["/Applications/Ghostty.app/Contents/MacOS"]}; a
