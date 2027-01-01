@@ -4,11 +4,12 @@ function multiplexer --description 'Print the multiplexer that applies here: her
     # when it is installed, else tmux, else herdr. With neither installed, it
     # says so and fails, and so does the shortcut that asked. Neovim's
     # lua/config/multiplexer.lua (the nvim package) follows this rule: change
-    # both.
-    if test "$HERDR_ENV" = 1
-        echo herdr
-    else if test -n "$TMUX"
+    # both. tmux first: herdr removes TMUX from its panes, while a tmux started
+    # in one passes that pane's HERDR_ENV on to its own.
+    if test -n "$TMUX"
         echo tmux
+    else if test "$HERDR_ENV" = 1
+        echo herdr
     else
         # `command`: functions/tmux.fish and functions/herdr.fish always exist.
         for candidate in $DEFAULT_MULTIPLEXER tmux herdr

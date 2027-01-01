@@ -1,6 +1,6 @@
 -- Splits, project sessions and window/pane navigation for the multiplexer that
 -- applies here, chosen as fish's functions/multiplexer.fish chooses it: the
--- pane's own (herdr via $HERDR_ENV, tmux via $TMUX), otherwise the Default
+-- pane's own (tmux via $TMUX, herdr via $HERDR_ENV), otherwise the Default
 -- multiplexer ($DEFAULT_MULTIPLEXER) when installed, else tmux, else herdr.
 -- External processes are started with argument lists; the only shell strings
 -- are the fixed /bin/sh script and the fish-quoted pane input below, so paths
@@ -18,12 +18,14 @@ local function adapted(args)
 	return args
 end
 
-local function in_herdr()
-	return vim.env.HERDR_ENV == "1"
-end
-
 local function in_tmux()
 	return vim.env.TMUX ~= nil and vim.env.TMUX ~= ""
+end
+
+-- herdr removes TMUX from its panes, while a tmux started in one passes that
+-- pane's HERDR_ENV on to its own: with both set, the pane is tmux's.
+local function in_herdr()
+	return vim.env.HERDR_ENV == "1" and not in_tmux()
 end
 
 --- "herdr" or "tmux": the multiplexer that applies here.
