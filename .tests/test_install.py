@@ -55,8 +55,9 @@ class InstallTest(unittest.TestCase):
         for path in (self.repo, self.home, self.tools):
             path.mkdir()
         shutil.copy2(INSTALL, self.repo / "install")
-        stow = shutil.which("stow")
-        self.path = os.pathsep.join([str(self.tools), os.path.dirname(stow), "/usr/bin", "/bin"])
+        # Alone: its folder can hold all of Homebrew, with another python3.
+        (self.tools / "stow").symlink_to(shutil.which("stow"))
+        self.path = os.pathsep.join([str(self.tools), "/usr/bin", "/bin"])
 
     def package(self, name, files, declared=True, **manifest):
         """A package with the given files (path -> text), and a manifest from the
@@ -84,6 +85,11 @@ class InstallTest(unittest.TestCase):
     def install(self, *args):
         env = {"HOME": str(self.home), "PATH": self.path}
         return subprocess.run([str(self.repo / "install"), *args], cwd=self.home, env=env, capture_output=True, text=True)
+
+    def test_path_holds_stow_and_the_systems_commands_alone(self):
+        folders = [folder for folder in self.path.split(os.pathsep) if folder not in ("/usr/bin", "/bin")]
+
+        self.assertEqual([command for folder in folders for command in os.listdir(folder)], ["stow"])
 
     def test_without_arguments_lists_offered_packages_with_description_and_platforms(self):
         self.package("alpha", {".config/alpha/alpharc": ""}, description="Alpha's prompt", platforms=["macos", "linux"])
@@ -271,7 +277,7 @@ class InstallTest(unittest.TestCase):
 
     def test_says_how_to_get_stow_when_it_is_missing(self):
         self.package("alpha", {".config/alpha/alpharc": ""})
-        self.path = os.pathsep.join([str(self.tools), "/usr/bin", "/bin"])
+        (self.tools / "stow").unlink()
         if shutil.which("stow", path=self.path):
             self.skipTest("stow is a system tool here")
 
