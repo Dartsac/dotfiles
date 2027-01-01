@@ -14,8 +14,8 @@ keymap("i", "jk", "<ESC>", opts)
 keymap("i", "kj", "<ESC>", opts)
 
 -- Visual --
-keymap("v", "<", "<gv", opts)
-keymap("v", ">", ">gv", opts)
+keymap("x", "<", "<gv", opts)
+keymap("x", ">", ">gv", opts)
 
 -- Visual Block --
 keymap("x", "J", ":move '>+1<CR>gv=gv", opts)
