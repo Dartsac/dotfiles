@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Supervision, asyncRunsRoot, clean, hasChildIssue, nestedEventsRoot, nestedRunsRoot, pendingRequests, supervisorRoot } from "./supervision.mjs";
-import { ChildTabs, ForegroundRuns, isLive, nestedForeground, readChild, scanChildren, treeTokens, viewerSessionRoots } from "./children.mjs";
+import { ChildTabs, ForegroundRuns, isLive, nestedFromEvents, readChild, scanChildren, treeTokens, viewerSessionRoots } from "./children.mjs";
 import { request } from "./rpc.mjs";
 import { TOPIC_ATTEMPTS, generateTopic, jobTopic, messageText } from "./topic.mjs";
 
@@ -306,9 +306,9 @@ export default function (pi) {
     policy.requests = pendingRequests(channels, sessionId, policy.requests);
     foregroundRuns.forget(doneAt);
     // From status files and the parent's tool calls; then, under each
-    // subagent among them, its foreground runs.
+    // subagent among them, the runs only its events tell of.
     const recorded = [...scanChildren(asyncRoot, [sessionFile, sessionId], nestedRoot), ...foregroundRuns.list()];
-    const all = [...recorded, ...nestedForeground(eventsRoot, recorded, doneAt)];
+    const all = [...recorded, ...nestedFromEvents(eventsRoot, recorded, doneAt)];
     // Foreground runs (the parent's own, a foreground workflow's children, a
     // subagent's own) run inside a tool call of the parent or of a subagent:
     // they are in the tree, but neither count as background work nor get tabs.

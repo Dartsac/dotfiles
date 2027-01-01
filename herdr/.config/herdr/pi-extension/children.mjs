@@ -118,19 +118,23 @@ export const isLive = state => LIVE.has(state);
 // left behind by the first finished job.
 const leftBehind = (c, doneAt) => !isLive(c.state) && (c.endedAt === undefined ? doneAt !== 0 : c.endedAt <= doneAt);
 
-// A subagent's foreground runs (async: false), at depth 2. They have no status
-// file: pi-subagents writes an event for each as it starts and as it returns,
-// in nested-subagent-events/<root run>-<token>/events/<ts>-<id>.json, naming
+// A subagent's own runs that scanChildren cannot find, at depth 2. Its
+// foreground runs (async: false) have no status file: pi-subagents writes an
+// event for each as it starts and as it returns, in
+// nested-subagent-events/<root run>-<token>/events/<ts>-<id>.json, naming
 // the subagent that called it (parentRunId, its run id, and parentStepIndex,
 // its step), as pi-subagents' writeNestedForegroundEvent writes them
 // (foreground/subagent-executor.js). It looks under the subagents among
 // `children` that the tree may still show: those the parent's last finished
 // job has not left behind (leftBehind; a succeeded one stays to hold a failed
 // run of its own). Event folders last written before the first of them
-// started are skipped: pi-subagents never prunes them. Background runs'
-// events (with an asyncDir) are left to their status files. A run whose
-// subagent ended without reporting its end has stopped.
-export function nestedForeground(eventsRoot, children, doneAt = 0) {
+// started are skipped: pi-subagents never prunes them. A foreground run whose
+// subagent ended without reporting its end has stopped. Background runs write
+// events too, with an asyncDir, the folder of their status file. scanChildren
+// finds those by their subagent's session, which a foreground subagent of the
+// parent's (ForegroundRuns) does not record: its background runs are read
+// from the folder their events name.
+export function nestedFromEvents(eventsRoot, children, doneAt = 0) {
   const parents = children.filter(c => topLevel(c) && !leftBehind(c, doneAt));
   if (!parents.length) return [];
   // A step as the events name it: unlike a child's key, a single run's
@@ -139,6 +143,7 @@ export function nestedForeground(eventsRoot, children, doneAt = 0) {
   const byStep = new Map(parents.map(p => [stepOf(p.runId, p.index), p]));
   const since = Math.min(...parents.map(p => p.startedAt ?? 0)) - 1000;
   const runs = new Map(); // run id -> [its subagent, its latest summary]
+  const background = new Map(); // a foreground subagent's background run's folder -> that subagent
   for (const route of subfolders(eventsRoot)) {
     const folder = path.join(route, "events");
     let names;
@@ -153,6 +158,7 @@ export function nestedForeground(eventsRoot, children, doneAt = 0) {
         let event;
         try { event = JSON.parse(line); } catch { continue; }
         const run = event?.child, parent = byStep.get(stepOf(event?.parentRunId, event?.parentStepIndex));
+        if (parent && run?.asyncDir && !parent.asyncDir) background.set(run.asyncDir, parent);
         if (!parent || typeof run?.id !== "string" || run.asyncDir || run.mode !== "single") continue;
         const earlier = runs.get(run.id)?.[1];
         if (earlier && !isLive(earlier.state) && isLive(run.state)) continue; // an end is final
@@ -160,7 +166,7 @@ export function nestedForeground(eventsRoot, children, doneAt = 0) {
       }
     }
   }
-  return [...runs.values()].map(([parent, run]) => {
+  const foreground = [...runs.values()].map(([parent, run]) => {
     const orphaned = isLive(run.state) && !isLive(parent.state);
     const state = orphaned ? "stopped" : typeof run.state === "string" ? run.state : "running";
     const agent = clean(run.agent || "subagent", 40);
@@ -169,7 +175,12 @@ export function nestedForeground(eventsRoot, children, doneAt = 0) {
       state, startedAt: run.startedAt,
       endedAt: orphaned ? parent.endedAt : isLive(state) ? undefined : run.endedAt ?? run.lastUpdate,
     };
-  }).sort((a, b) => a.key.localeCompare(b.key));
+  });
+  const recorded = [...background].flatMap(([dir, parent]) => {
+    const status = readStatus(dir);
+    return status ? childrenOf([[dir, status]], new Set([status.sessionId])).map(c => ({ ...c, depth: 2, parent: parent.key })) : [];
+  });
+  return [...foreground, ...recorded].sort((a, b) => a.key.localeCompare(b.key));
 }
 
 // The parent's own foreground single runs, from Pi's tool events: they run in
