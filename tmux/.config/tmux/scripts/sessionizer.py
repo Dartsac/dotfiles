@@ -93,11 +93,18 @@ def projects(home):
     return sorted(path for path in found if not any(map(PurePath(path).match, excluded)))
 
 
+def literal(text):
+    """`text` for a tmux argument that tmux expands as a format, in which #S
+    is replaced and #(command) runs: each # doubled, except before a [, where
+    tmux keeps every # as it is."""
+    return re.sub(r"#(?!#*\[)", "##", text)
+
+
 def say(message):
     """Inside tmux on its status line, which outlasts the popup; else as
     error output."""
     if os.environ.get("TMUX"):
-        subprocess.run(["tmux", "display-message", message])
+        subprocess.run(["tmux", "display-message", literal(message)])
     else:
         print(message, file=sys.stderr)
 
@@ -126,7 +133,7 @@ def open_session(directory):
     if not path.is_dir():
         raise RuntimeError(f"not a folder: {directory}")
     name = re.sub(r"[.:]", "_", path.name) or "root"
-    new_session = ["tmux", "new-session", "-s", name, "-c", str(path)]
+    new_session = ["tmux", "new-session", "-s", literal(name), "-c", literal(str(path))]
     if not os.environ.get("TMUX"):
         os.execvp("tmux", new_session + ["-A"])
     target = f"={name}"

@@ -87,6 +87,15 @@ local function checked(args)
 	return result
 end
 
+-- The text for a tmux argument that tmux expands as a format, in which #S is
+-- replaced and #(command) runs: each # doubled, except before a [, where tmux
+-- keeps every # as it is.
+local function tmux_literal(text)
+	return (text:gsub("(#+)(%[?)", function(hashes, bracket)
+		return (bracket == "" and hashes:rep(2) or hashes) .. bracket
+	end))
+end
+
 local function nvim_args(filepath)
 	-- Use a fixed POSIX script with literal arguments, regardless of Neovim's
 	-- 'shell' or tmux's default-shell. Leave a shell open after Neovim exits.
@@ -158,7 +167,7 @@ function M.split(filepath, direction)
 		"split-window",
 		direction == "horizontal" and "-v" or "-h",
 		"-c",
-		vim.fn.getcwd(),
+		tmux_literal(vim.fn.getcwd()),
 	}, nvim_args(filepath))) ~= nil
 end
 
@@ -224,7 +233,7 @@ function M.create_session()
 	end
 
 	if exists.code ~= 0 then
-		local args = { "tmux", "new-session", "-d", "-s", session_name, "-c", cwd }
+		local args = { "tmux", "new-session", "-d", "-s", tmux_literal(session_name), "-c", tmux_literal(cwd) }
 		local current_file = editable_file()
 		if current_file then
 			-- Start the editor directly instead of typing into an unknown shell.

@@ -35,7 +35,11 @@ function dev
                 if tmux has-session -t "=$session_name" 2>/dev/null
                     tmux attach-session -t "=$session_name"
                 else
-                    tmux new-session -s $session_name -c (pwd) -n $session_name \; \
+                    # tmux expands these as formats, in which #(command)
+                    # runs: double each #, except before a [, where tmux
+                    # keeps every # as it is.
+                    set -l literal (string replace -ra '#(?!#*\[)' '##' -- $session_name (pwd))
+                    tmux new-session -s $literal[1] -c $literal[2] -n $literal[1] \; \
                         send-keys v C-m \; \
                         split-window -v -p 20 \;
                 end
