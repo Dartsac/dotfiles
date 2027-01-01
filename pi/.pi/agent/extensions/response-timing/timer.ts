@@ -123,6 +123,7 @@ export function registerTimer(pi: ExtensionAPI) {
   const finish = (ctx: ExtensionContext, endedAt: number, finishedAt: number, aborted: boolean) => {
     const durationMs = Math.max(0, endedAt - startedAt!);
     startedAt = undefined;
+    stopTicker();
     // Only the interactive transcript needs this display-only entry.
     if (ctx.mode !== "tui") return;
     pi.appendEntry<TimingEntry>(ENTRY_TYPE, {
@@ -155,10 +156,11 @@ export function registerTimer(pi: ExtensionAPI) {
   ];
 
   pi.on("before_agent_start", (event, ctx) => {
+    // A subagent's completion woke the parent: the same task goes on, on the same timer. It waits
+    // until agent_start, as this run may never begin (see below).
+    if (waiting && event.messageType === "custom") return start(ctx);
     const deferred = stopWaiting();
     if (deferred) {
-      // A subagent's completion woke the parent: the same task goes on, on the same timer.
-      if (event.messageType === "custom") return start(ctx);
       // The user moved on before the subagents finished: their task ended when it settled.
       finish(deferred.ctx, deferred.settledAt, deferred.finishedAt, false);
     } else if (startedAt !== undefined && !agentStarted) {
@@ -170,6 +172,7 @@ export function registerTimer(pi: ExtensionAPI) {
     start(ctx);
   });
   pi.on("agent_start", (_event, ctx) => {
+    stopWaiting();
     start(ctx);
     agentStarted = true;
     failed = false;

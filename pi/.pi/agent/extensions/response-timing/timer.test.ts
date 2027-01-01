@@ -299,6 +299,47 @@ test("a user prompt while subagents run records the waiting task as it settled, 
   assert.equal(h.entries[1].data.durationMs, 5000);
 });
 
+test("a wake run that fails while starting leaves the waiting task its line", (t) => {
+  const h = harness(t);
+  h.emit("before_agent_start", { messageType: "user" });
+  h.emit("agent_start");
+  h.publish(SUBAGENT_STARTED, { id: "a" });
+  h.advance(10000);
+  h.emit("agent_settled", { aborted: false });
+  h.advance(50000);
+  h.publish(SUBAGENT_COMPLETE, { runId: "a" });
+  // No agent_start follows, nor agent_settled.
+  h.emit("before_agent_start", { messageType: "custom" });
+  h.advance(1000);
+  h.emit("before_agent_start", { messageType: "user" });
+  assert.equal(h.entries.length, 1);
+  assert.equal(h.entries[0].data.durationMs, 10000);
+  assert.equal(h.entries[0].data.finishedAt, at(10000));
+  assert.match(h.messages.at(-1)!, /… 0s$/);
+  h.emit("agent_start");
+  h.advance(3000);
+  assert.match(h.messages.at(-1)!, /… 3s$/);
+  h.emit("agent_settled", { aborted: false });
+  assert.equal(h.entries.length, 2);
+  assert.equal(h.entries[1].data.durationMs, 3000);
+});
+
+test("a wake run that fails within the grace ends the waiting task there", (t) => {
+  const h = harness(t);
+  h.emit("agent_start");
+  h.publish(SUBAGENT_STARTED, { id: "a" });
+  h.advance(10000);
+  h.emit("agent_settled", { aborted: false });
+  h.publish(SUBAGENT_COMPLETE, { runId: "a" });
+  h.emit("before_agent_start", { messageType: "custom" });
+  h.advance(WAKE_GRACE_MS);
+  assert.equal(h.entries.length, 1);
+  assert.equal(h.entries[0].data.durationMs, 10000 + WAKE_GRACE_MS);
+  const shown = h.messages.length;
+  h.advance(5000);
+  assert.equal(h.messages.length, shown, "its clock has stopped");
+});
+
 test("an interrupted run records at once, even while subagents run", (t) => {
   const h = harness(t);
   h.emit("agent_start");
