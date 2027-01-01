@@ -101,7 +101,7 @@ end
 ---@param h table
 ---@param candidates HarpoonCandidate[]
 ---@return integer removed
-local function remove(h, candidates)
+function M.remove(h, candidates)
 	local by_list = {}
 	for _, candidate in ipairs(candidates) do
 		by_list[candidate.list] = by_list[candidate.list] or {}
@@ -155,7 +155,7 @@ function M.remove_deleted(candidates)
 	if not h or #candidates == 0 then
 		return 0
 	end
-	local removed = remove(h, vim.tbl_filter(gone, candidates))
+	local removed = M.remove(h, vim.tbl_filter(gone, candidates))
 	if removed > 0 then
 		vim.notify(
 			("Harpoon: removed %d entr%s for the deleted path"):format(removed, removed == 1 and "y" or "ies"),
@@ -237,7 +237,7 @@ function M.clean_missing()
 		return 0
 	end
 	-- Re-check: only remove what is still missing now.
-	local removed = remove(h, vim.tbl_filter(gone, missing))
+	local removed = M.remove(h, vim.tbl_filter(gone, missing))
 	vim.notify(
 		("Harpoon: removed %d missing entr%s"):format(removed, removed == 1 and "y" or "ies"),
 		vim.log.levels.INFO

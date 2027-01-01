@@ -136,10 +136,15 @@ return {
 								return
 							end
 							local rel = vim.fn.fnamemodify(filepath, ":.")
-							local list = require("harpoon"):list()
+							local harpoon = require("harpoon")
+							local list = harpoon:list()
 							local index = harpoon_index(filepath)
 							if index then
-								list:remove_at(index)
+								-- Not list:remove_at(), which leaves a gap that hides the later marks.
+								require("config.harpoon_cleanup").remove(
+									harpoon,
+									{ { list = list, item = list.items[index] } }
+								)
 							else
 								list:add({ value = rel, context = { row = 1, col = 0 } })
 							end
