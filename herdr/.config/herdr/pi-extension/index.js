@@ -276,12 +276,13 @@ export default function (pi) {
   // only after its job. A name you set with /name is kept.
   async function nameSession(context, reply, jobOnly = false) {
     if (!root || topicPending || topicTries >= TOPIC_ATTEMPTS || pi.getSessionName()) return;
-    topicPending = true;
+    // The job-only look holds up no other: a first prompt can come while it runs.
+    if (!jobOnly) topicPending = true;
     const session = sessionId;
     const job = jobTopic(await gitOf(context.cwd));
     if (job || jobOnly) {
       if (job && root && session === sessionId && !pi.getSessionName()) pi.setSessionName(job);
-      topicPending = false;
+      if (!jobOnly) topicPending = false;
       return;
     }
     topicTries++;
