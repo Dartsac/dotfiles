@@ -80,6 +80,18 @@ set -gx HOMEBREW_NO_ASK 1
 fish_add_path --path ~/bin
 fish_add_path --path ~/.local/bin
 
+# On macOS a login fish, which tmux and herdr start in each pane, puts the
+# system's folders (/etc/paths, /etc/paths.d) ahead of the PATH it inherits, so
+# Apple's git and python3 would win over Homebrew's and a virtualenv's. Moved
+# back behind it, they leave PATH in the order of the shell around the pane.
+if status is-login; and test -x /usr/libexec/path_helper
+    set -l system_paths
+    for file in /etc/paths /etc/paths.d/*
+        set -a system_paths (string split --no-empty : <?$file)
+    end
+    fish_add_path --path --append --move $system_paths
+end
+
 # prompt_pwd shortens each parent folder to one letter.
 set -g fish_prompt_pwd_dir_length 1
 
