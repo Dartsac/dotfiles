@@ -720,6 +720,20 @@ class PreCommitHookTest(ThrowawayRepo):
         self.assertIn("node test broken on purpose", result.stdout + result.stderr)
         self.assertNotIn("broken on purpose", (result.stdout + result.stderr).replace("node test broken on purpose", ""))
 
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_hook_runs_herdrs_node_tests_when_only_one_of_their_files_is_staged(self):
+        self.local_herdr_test("example_test.py", FAILING_TEST)
+        broken = "throw new Error('node test ' + 'fails');\n"
+        self.local_herdr_test("example.test.mjs", "import './helper.mjs';\n")
+        for name in ("helper.mjs", "example.test.mjs"):  # a file the tests load, and a test
+            with self.subTest(name):
+                result = self.commit_with_hook({f"herdr/.config/herdr/tests/{name}": broken})
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("node test fails", result.stdout + result.stderr)
+                self.assertNotIn("broken on purpose", result.stdout + result.stderr)
+                self.git("reset", "-q")
+
     def test_hook_runs_herdrs_tests_outside_the_commits_git_environment(self):
         # Herdr's tests make git repositories of their own; the commit's index must not reach them.
         self.local_herdr_test("example_test.py", "import os, unittest\nclass T(unittest.TestCase):\n    def test_it(self):\n"
