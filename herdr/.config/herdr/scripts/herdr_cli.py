@@ -1,5 +1,6 @@
 """The herdr binary for project-picker.py and stop-fresh.py, which import it
-from this folder, and for phone/alert.py and phone/phone.py, from ../phone."""
+from this folder, and for phone/alert.py, phone/phone.py and faces/faces.py,
+which add it to their path."""
 import os
 
 
