@@ -9,13 +9,27 @@ return {
 		local highlight_disabled = { css = true, scss = true }
 		local indent_disabled = { python = true, css = true }
 
+		-- Without a parser and an indent query for the language, Treesitter's
+		-- indentexpr works out no indent: Neovim's own indenting for the filetype
+		-- stays then. Where there is none (b:did_indent is not set), the
+		-- indentexpr still keeps `=` from indenting the text as C.
+		local function can_indent(ft)
+			local lang = vim.treesitter.language.get_lang(ft)
+			if not lang then
+				return false
+			end
+			-- (pcall: a parser built for another Neovim raises an error.)
+			local _, has_parser = pcall(vim.treesitter.language.add, lang)
+			return has_parser == true and #vim.treesitter.query.get_files(lang, "indents") > 0
+		end
+
 		vim.api.nvim_create_autocmd("FileType", {
 			callback = function()
 				local ft = vim.bo.filetype
 				if not highlight_disabled[ft] then
 					pcall(vim.treesitter.start)
 				end
-				if not indent_disabled[ft] then
+				if not indent_disabled[ft] and (can_indent(ft) or not vim.b.did_indent) then
 					vim.bo.indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
 				end
 			end,
