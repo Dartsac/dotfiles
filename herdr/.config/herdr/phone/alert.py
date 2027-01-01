@@ -12,9 +12,10 @@ config-dir dotfiles.phone`), which only you can read.
 
 Each finish and each question is pushed once, as the away alert does
 (away-alert/away-alert.sh): a finish by its completion number, a question by
-the attention id the Pi reporter gives it, else by its state change number. A
-push carries the agent, its workspace and its activity: never what is on its
-screen.
+the attention id the Pi reporter gives it, else by its state change number. One
+that does not get through is tried again for about three minutes, while it still
+holds and you are still away. A push carries the agent, its workspace and its
+activity: never what is on its screen.
 """
 import json
 import os
@@ -33,6 +34,8 @@ from herdr_cli import herdr_binary  # noqa: E402
 
 CONFIG_NAME = "push.json"
 DEFAULT_AWAY_MINUTES = 5
+# The waits before each retry of a push that did not get through.
+RETRY_SECONDS = (5, 15, 45, 120)
 MOSHI_URL = "https://api.getmoshi.app/api/webhook"
 # Moshi's API is behind Cloudflare, which refuses Python's own User-Agent
 # (HTTP 403, error 1010).
@@ -44,6 +47,10 @@ NTFY_TOPIC = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 class PushError(Exception):
     pass
+
+
+class Undelivered(PushError):
+    """The service was not reached, or cannot take a push now: a later try can work."""
 
 
 def log(message):
@@ -124,10 +131,11 @@ def send(config, title, message, link=None, urgent=False, urlopen=None):
             response.read()
     except urllib.error.HTTPError as error:
         detail = error.read(300).decode("utf-8", "replace").strip().replace(secret, "<token>")
-        raise PushError(f"{config['service']} refused the push: HTTP {error.code} {detail}") from None
+        kind = Undelivered if error.code == 429 or error.code >= 500 else PushError
+        raise kind(f"{config['service']} refused the push: HTTP {error.code} {detail}") from None
     except (urllib.error.URLError, OSError) as error:
         reason = getattr(error, "reason", error)
-        raise PushError(f"{config['service']} could not be reached: {reason}") from None
+        raise Undelivered(f"{config['service']} could not be reached: {reason}") from None
 
 
 def send_test(config, urlopen=None):
@@ -215,16 +223,26 @@ def main(argv=None, env=None, run=subprocess.run, sleep=time.sleep, urlopen=None
         event = json.loads(env.get("HERDR_PLUGIN_EVENT_JSON") or "{}").get("data") or {}
     except (ValueError, AttributeError):
         return 0
-    status = event.get("agent_status")
-    if status in ("done", "idle"):
-        what = "is done"
-    elif status == "blocked":
-        what = "needs input"
-    else:
+    if event.get("agent_status") not in ("done", "idle", "blocked"):
         return 0
     if not config:
         return 0  # off: say nothing at every status change
-    sleep(1)  # Herdr's own alert waits a second too (ui.toast.delay_seconds): never push a passing state
+    # Herdr's own alert waits a second too (ui.toast.delay_seconds): never push a passing state.
+    # The retries are here because Herdr sends no other event for the same finish or question.
+    for seconds in (1, *RETRY_SECONDS):
+        sleep(seconds)
+        try:
+            return push_event(config, event, env, run, urlopen)
+        except Undelivered as error:
+            log(f"not pushed: {error}")
+    return 1
+
+
+def push_event(config, event, env, run, urlopen):
+    """Push the event's finish or question if it still holds and you are away: the
+    exit status. Raises Undelivered when a later try can work."""
+    status = event["agent_status"]
+    what = "needs input" if status == "blocked" else "is done"
     is_away, why = away(config, run)
     if not is_away:
         log(f"not pushed: you are at the Mac ({why})")
@@ -289,9 +307,11 @@ def main(argv=None, env=None, run=subprocess.run, sleep=time.sleep, urlopen=None
             if config["service"] == "moshi" else None
         try:
             send(config, title, body, link=link, urgent=status == "blocked", urlopen=urlopen)
+        except Undelivered:
+            raise
         except PushError as error:
             log(f"not pushed: {error}")
-            return 1  # not recorded: the next status change of this one tries again
+            return 1
         with open(ledger, "w") as f:
             f.write(identity + "\n")
         log(f"pushed ({why}): {title} · {body}")
