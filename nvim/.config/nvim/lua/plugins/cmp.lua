@@ -16,11 +16,6 @@ return {
 				require("luasnip.loaders.from_vscode").lazy_load()
 			end,
 		},
-		{
-			"mattn/emmet-vim",
-			-- Its default leader key, <C-y>, triggers it.
-			ft = { "html", "css", "javascriptreact", "typescriptreact", "vue", "svelte", "xml" }, -- Enable for specific filetypes
-		},
 		{ "saadparwaiz1/cmp_luasnip", lazy = true },
 	},
 	config = function()
