@@ -78,7 +78,8 @@ BLOCK_END = "# <<< theme-sync"
 
 # The free Dracula theme (draculatheme.com/spec: standard, ANSI and UI
 # palettes) by the package's names, for templates when no package is
-# installed. Other names resolve by family: see free_color().
+# installed. Other names resolve by family: see free_color(). dim_white is no
+# color of theirs: by family it would be the text's.
 FREE_THEME = {
     "background": "#282a36",
     "foreground": "#f8f8f2",
@@ -104,6 +105,7 @@ FREE_THEME = {
     "bright_magenta": "#ff92df",
     "bright_cyan": "#a4ffff",
     "bright_white": "#ffffff",
+    "dim_white": "#bfbfbf",
     "bg": "#282a36",
     "bgdark": "#21222c",
     "bgdarker": "#191a21",

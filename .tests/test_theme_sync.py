@@ -420,6 +420,16 @@ class OverlayTest(unittest.TestCase):
         self.assertEqual(self.read("app/colors.conf").splitlines()[1:],
                          ["background = #282a36", "alert = #ff6e6e", "muted = #ff5555"])
 
+    def test_without_a_theme_package_dim_white_is_not_the_text_color(self):
+        # An agent asleep in Herdr's sidebar is drawn in it.
+        self.env["DRACULA_PRO_DIR"] = str(self.home / "no-package")
+        (self.repo / "app/colors.conf.template").write_text("{{foreground}}\n{{dim_white}}\n")
+
+        self.theme_sync()
+
+        text, dim = self.read("app/colors.conf").splitlines()[1:]
+        self.assertNotEqual(dim, text)
+
     def test_without_a_theme_package_a_block_left_by_an_earlier_run_is_named(self):
         self.owner_overrides()
         self.theme_sync()
