@@ -59,6 +59,9 @@ Lines 2 and 3 are this plugin's work only so that they can start under the
 name: Herdr indents them by a fixed two cells, so each begins with blank cells
 that make up the difference.
 
+It also gives each agent its task as its name in Herdr, which the sidebar does
+not show and the Moshi app does (agent_names.py).
+
 Herdr runs it at startup, and again when an agent appears or you switch space; a
 second copy sees the first one's lock and exits, so a copy that died is
 replaced then.
@@ -82,7 +85,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, os.pardir, "scripts")]
 from characters import CHARACTERS, CHOICES, DEFAULT_CHOICE, FACE_LABELS, FACES, STATES, character_for, face, indent  # noqa: E402
 import identity  # noqa: E402
+from agent_names import AgentNames  # noqa: E402
 from identity import TitleColors  # noqa: E402
+from kept import kept_as, load_times, save_times, write_json  # noqa: E402
 
 PLUGIN_ID = "dotfiles.faces"
 SOURCE = "dotfiles:faces"
@@ -152,38 +157,6 @@ def workspace_character(workspace, agents, choice):
         return character_for(choice, ""), "empty"
     status = workspace_status(workspace, agents)
     return character_for(choice, next((k for s, k in agents if s == status), agents[0][1])), status
-
-
-def load_times(path):
-    """The dictionary in a JSON file; empty when there is none to read."""
-    try:
-        with open(path) as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def write_json(path, data):
-    """Replace the file in one step."""
-    with open(path + ".tmp", "w") as f:
-        json.dump(data, f)
-    os.replace(path + ".tmp", path)
-
-
-def save_times(path, times):
-    """Write the updater's times. A file that cannot be written costs only what a restart forgets."""
-    try:
-        write_json(path, times)
-    except OSError:
-        pass
-
-
-def kept_as(agent):
-    """The name an agent's times are kept under: its pane and its terminal. A
-    new server hands out the same pane ids again, and the agent there then must
-    not have the times of the one before it."""
-    return " ".join(filter(None, (agent["pane_id"], agent.get("terminal_id"))))
 
 
 class Awake:
@@ -719,6 +692,17 @@ def report(socket_path, key, tokens):
     call(socket_path, kind + ".report_metadata", params)
 
 
+def name_agents(socket_path, names, snapshot, state_dir):
+    """Give each agent that needs one its name."""
+    for pane, name in names.due(snapshot).items():
+        try:
+            call(socket_path, "agent.rename", {"target": pane, "name": name})
+            names.gave(pane, name)
+        except (OSError, ValueError, HerdrError) as error:       # e.g. the agent is still starting
+            names.refuse(pane, name)
+            log(state_dir, "could not name %s %s: %s" % (pane, name, error))
+
+
 # ---- the choice -------------------------------------------------------------
 def write_setting(config_dir, name, text):
     """Replace the file `name` in the config folder in one step."""
@@ -904,6 +888,7 @@ def keep_current(socket_path, config, state_dir, sleep, clock, git, now=time.tim
     colors = TitleColors(os.path.join(config, "workspace-colors-%s.json" % session))
     awake = Awake(os.path.join(state_dir, "awake-%s.json" % session), now)
     since = Ages(os.path.join(state_dir, "since-%s.json" % session), now)
+    names = AgentNames(os.path.join(state_dir, "names-%s.json" % session))
     renewed = {kind: clock() for kind in REFRESH_SECONDS}
     while True:
         started = clock()
@@ -913,6 +898,7 @@ def keep_current(socket_path, config, state_dir, sleep, clock, git, now=time.tim
             socket_id = (socket_file.st_ino, socket_file.st_ctime_ns)
             if socket_id != last_socket_id:
                 last_socket_id, sent, shown_view = socket_id, {}, None
+                names.retry()
             snapshot = call(socket_path, "session.snapshot", {})["snapshot"]
             failures = 0
         except (OSError, ValueError, KeyError, HerdrError) as error:
@@ -963,6 +949,9 @@ def keep_current(socket_path, config, state_dir, sleep, clock, git, now=time.tim
                 log(state_dir, "could not set %s %s: %s" % (key[0], key[1], error))
         for key in [k for k in sent if k not in want]:
             del sent[key]
+        if "pane" in due:
+            names.retry()
+        name_agents(socket_path, names, snapshot, state_dir)     # last: a slow answer must not hold up the faces
         if working:
             frame += 1
         sleep(max(0.05, (FRAME_SECONDS if working else IDLE_SECONDS) - (clock() - started)))
