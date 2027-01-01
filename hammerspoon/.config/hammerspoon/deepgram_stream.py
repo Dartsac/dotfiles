@@ -156,7 +156,10 @@ def transcribe_kept():
         return
     text = transcribe(KEPT_PATH.read_bytes(), load_api_key())
     KEPT_PATH.unlink()  # sent once; do not pay for it again
-    emit({"text": text})
+    if text:
+        emit({"text": text})
+    else:
+        emit({"event": "error", "message": "No speech in the kept recording"})
 
 
 async def main():
