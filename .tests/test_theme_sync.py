@@ -349,6 +349,36 @@ class OverlayTest(unittest.TestCase):
         self.assertIn(f"no {self.config / 'tmux'}", output)
         self.assertTrue((self.config / "fish/config-local.fish").exists())
 
+    def pre_commit_hook(self, text):
+        """Make the copy a git repository that has `text` for its pre-commit hook; return the hook's path."""
+        subprocess.run(["git", "init", "-q", str(self.repo)], env=self.env, check=True)
+        hook = self.repo / ".git/hooks/pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(text)
+        return hook
+
+    def test_another_pre_commit_hook_stays_before_and_after_the_guard_is_added_to_it(self):
+        own = "#!/bin/sh\n./my-checks || exit 1\n"
+        hook = self.pre_commit_hook(own)
+
+        self.assertIn("add `theme-sync --check-staged` to it yourself", self.theme_sync())
+        self.assertEqual(hook.read_text(), own)
+
+        followed = own + "./theme-sync --check-staged || exit 1\n"
+        hook.write_text(followed)
+        output = self.theme_sync()
+
+        self.assertEqual(hook.read_text(), followed)
+        self.assertNotIn("add `theme-sync --check-staged`", output)
+
+    def test_the_hook_an_earlier_theme_sync_installed_is_brought_up_to_date(self):
+        hook = self.pre_commit_hook("#!/bin/sh\n# Installed by theme-sync: refuse commits that add Dracula PRO color values.\n"
+                                    "exec ./theme-sync --check-staged\n")
+
+        self.theme_sync()
+
+        self.assertEqual(hook.read_text(), load_theme_sync().HOOK)
+
     def test_a_block_without_its_end_is_left_as_it_is(self):
         broken = "# >>> theme-sync\nset -g status-style bg=red\n"
         (self.config / "tmux/tmux.local.conf").write_text(broken)

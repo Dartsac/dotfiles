@@ -114,6 +114,9 @@ FREE_THEME = {
 FREE_DRACULA = {value[1:] for value in FREE_THEME.values()} | {"353747"}
 # Target suffixes whose format takes a "#" comment, for the generated-file note.
 HASH_COMMENTS = {".toml", ".yml", ".yaml", ".conf", ".ini", ".fish", ".sh"}
+# How every hook theme-sync installs begins: a hook that begins otherwise is
+# someone's own, also when it runs theme-sync, and is never written over.
+HOOK_START = "#!/bin/sh\n# Installed by theme-sync:"
 HOOK = """#!/bin/sh
 # Installed by theme-sync: refuse commits that add Dracula PRO color values,
 # commits of Python that ruff faults, and commits of a root script, Herdr file
@@ -348,8 +351,9 @@ def install_hook(install):
     if not hooks.is_absolute():
         hooks = REPO / hooks
     hook = hooks / "pre-commit"
-    if hook.exists() and "theme-sync" not in hook.read_text():
-        print(f"theme-sync: {hook} is another hook; add `theme-sync --check-staged` to it yourself")
+    if hook.exists() and not hook.read_text().startswith(HOOK_START):
+        if "--check-staged" not in hook.read_text():
+            print(f"theme-sync: {hook} is another hook; add `theme-sync --check-staged` to it yourself")
         return
     install.write(hook, HOOK, mode=0o755)
 
