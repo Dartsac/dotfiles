@@ -72,6 +72,8 @@ herdr/.config/herdr/.plugins.lock
 herdr/.config/herdr/plugins/
 herdr/.config/herdr/plugins.json
 herdr/.config/herdr/session.json
+herdr/.config/herdr/session-backups/
+herdr/.config/herdr/session-history.json
 herdr/.config/herdr/session-snapshots/
 herdr/.config/herdr/sessions/
 herdr/.config/herdr/*.log
