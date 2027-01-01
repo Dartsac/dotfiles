@@ -260,7 +260,8 @@ def open_project(selected, binary, project=None, label=None):
     workspaces = snapshot["workspaces"]
 
     # Remember project roots in workspace metadata, so cd/renames do not make
-    # duplicate workspaces. Full paths also distinguish same-named projects.
+    # duplicate workspaces until a restart of Herdr's server drops it. Full
+    # paths also distinguish same-named projects.
     match = next((workspace for workspace in workspaces if is_project_of(workspace, path)), None)
     tagged = match is not None
     if not tagged:
