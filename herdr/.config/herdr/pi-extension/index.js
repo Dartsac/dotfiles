@@ -394,7 +394,7 @@ export default function (pi) {
   }
   pi.on("before_agent_start", (event, context) => {
     // A new task: not a message sent while children run or the parent wraps up.
-    if (event.messageType === "user" && !policy.busyNow() && !policy.wrappingUp()) setChildIssues(false);
+    if (event.messageType === "user" && !policy.busyNow() && !policy.children && !policy.wrappingUp()) setChildIssues(false);
     if (event.messageType === "user" && typeof event.prompt === "string") {
       lastPrompt = event.prompt;
       void nameSession(context); // not awaited: never delays the turn
