@@ -87,6 +87,12 @@ def is_project_of(workspace, path):
     return same_directory(tokens.get("project_path"), path) or tokens.get(token) == value
 
 
+def is_job_elsewhere(workspace, path):
+    """Whether a workspace is a worktree space whose checkout does not hold `path`."""
+    worktree = workspace.get("worktree") or {}
+    return bool(worktree.get("is_linked_worktree")) and not path.is_relative_to(Path(worktree["checkout_path"]).resolve())
+
+
 def resolved_folder(selected):
     path = Path(selected).expanduser().resolve(strict=True)
     if not path.is_dir():
@@ -242,9 +248,12 @@ def open_project(selected, binary, project=None, label=None):
     match = next((workspace for workspace in workspaces if is_project_of(workspace, path)), None)
     tagged = match is not None
     if not tagged:
-        # Adopt existing manually created workspaces using their pane directory.
+        # Adopt existing manually created workspaces using their pane directory,
+        # and a worktree space for a folder of its own checkout: a pane of it
+        # elsewhere does not make the job that folder's workspace.
         untagged = {workspace["workspace_id"]: workspace for workspace in workspaces
-                    if not {"project_path", "project_hash"} & workspace.get("tokens", {}).keys()}
+                    if not {"project_path", "project_hash"} & workspace.get("tokens", {}).keys()
+                    and not is_job_elsewhere(workspace, path)}
         match = next((untagged[pane["workspace_id"]] for pane in snapshot["panes"]
                       if pane["workspace_id"] in untagged
                       and same_directory(pane.get("cwd") or pane.get("foreground_cwd"), path)), None)
