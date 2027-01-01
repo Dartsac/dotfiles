@@ -28,11 +28,17 @@ function dev
                 tmux split-window -v -p 20
                 tmux send-keys -t "$TMUX_PANE" 'nvim .' C-m
             else
-                # Create a new session with a good name
-                set session_name (basename (pwd))
-                tmux new-session -s $session_name -c (pwd) -n $session_name -A\; \
-                    send-keys v C-m \; \
-                    split-window -v -p 20 \;
+                # Attach to this directory's session, laying it out only if new.
+                # Named as the tmux package's sessionizer names it, so each
+                # finds the other's: . and : become _.
+                set -l session_name (basename (pwd) | string replace -ra '[.:]' _)
+                if tmux has-session -t "=$session_name" 2>/dev/null
+                    tmux attach-session -t "=$session_name"
+                else
+                    tmux new-session -s $session_name -c (pwd) -n $session_name \; \
+                        send-keys v C-m \; \
+                        split-window -v -p 20 \;
+                end
             end
     end
 end
