@@ -440,12 +440,47 @@ local function hideHud()
 	end
 end
 
+-- hs.pasteboard reads and writes only the first item of a clipboard, and a copy
+-- of several files has one item for each. macOS copies them all, from one named
+-- pasteboard to another.
+local CLIPBOARD = "Apple CFPasteboard general" -- the system clipboard's name
+local COPY_ITEMS = [[
+ObjC.import("AppKit")
+function copyItems(from, to) {
+  const items = $.NSPasteboard.pasteboardWithName(from).pasteboardItems
+  const copies = $.NSMutableArray.array
+  for (let i = 0; i < items.count; i++) {
+    const item = items.objectAtIndex(i), copy = $.NSPasteboardItem.alloc.init
+    for (let j = 0; j < item.types.count; j++) {
+      const type = item.types.objectAtIndex(j), data = item.dataForType(type)
+      if (!data.isNil()) copy.setDataForType(data, type)
+    }
+    copies.addObject(copy)
+  }
+  const target = $.NSPasteboard.pasteboardWithName(to)
+  target.clearContents
+  return target.writeObjects(copies)
+}
+]]
+
+local function copyItems(from, to)
+	local script = COPY_ITEMS .. string.format("copyItems(%q, %q)", from, to)
+	local ok, ran, copied, err = pcall(hs.osascript.javascript, script)
+	if ok and ran and copied then
+		return true
+	end
+	print("[dictation] clipboard items not copied: " .. hs.inspect({ ran, copied, err }))
+	return false
+end
+
 -- Paste text into the focused app, then restore the previous clipboard.
 -- The transcript is marked transient so clipboard managers skip it.
 local PASTE_RESTORE_SECS = 0.5
 
 local function pasteText(text)
 	local saved = hs.pasteboard.readAllData()
+	local backup = #hs.pasteboard.allContentTypes() > 1 and hs.pasteboard.uniquePasteboard()
+	local backedUp = backup and copyItems(CLIPBOARD, backup)
 	hs.pasteboard.writeAllData({
 		["public.utf8-plain-text"] = text,
 		["org.nspasteboard.TransientType"] = "",
@@ -453,13 +488,18 @@ local function pasteText(text)
 	local ours = hs.pasteboard.changeCount()
 	hs.eventtap.keyStroke({ "cmd" }, "v", 0)
 	hs.timer.doAfter(PASTE_RESTORE_SECS, function()
-		if hs.pasteboard.changeCount() ~= ours then
-			return -- something else was copied meanwhile; leave it alone
+		-- Something else copied meanwhile is left alone.
+		if hs.pasteboard.changeCount() == ours then
+			if backedUp then
+				copyItems(backup, CLIPBOARD)
+			elseif saved and next(saved) then
+				hs.pasteboard.writeAllData(saved)
+			else
+				hs.pasteboard.clearContents()
+			end
 		end
-		if saved and next(saved) then
-			hs.pasteboard.writeAllData(saved)
-		else
-			hs.pasteboard.clearContents()
+		if backup then
+			hs.pasteboard.deletePasteboard(backup)
 		end
 	end)
 end
