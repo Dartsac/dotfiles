@@ -137,13 +137,14 @@ def session_for(path):
     folders = dict(line.split(":", 1) for line in listing.split("\n") if line)
 
     def has_session(name):
-        # A restored session starts where its first pane was, below the folder
-        # or elsewhere, and one made by hand anywhere: it is another folder's
-        # only if it starts in another folder of that name.
+        # A restored session starts where its first pane was, below its folder
+        # or elsewhere, and one made by hand anywhere. Its folder is the
+        # nearest of that name at or above its start; with none there, it is
+        # taken for the folder asked about.
         if name not in folders:
             return False
-        below = f"{os.path.realpath(folders[name])}/".startswith(f"{os.path.realpath(path)}/")
-        return below or f"/{name}/" not in re.sub(r"[.:]", "_", folders[name]) + "/"
+        named = re.match(rf".*/{re.escape(name)}(?=/|$)", re.sub(r"[.:]", "_", folders[name]))
+        return not named or os.path.realpath(folders[name][:named.end()]) == os.path.realpath(path)
 
     parts = re.sub(r"[.:]", "_", str(path)).strip("/").split("/")
     names = ["/".join(parts[start:]) or "root" for start in reversed(range(len(parts)))]

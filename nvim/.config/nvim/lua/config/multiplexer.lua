@@ -222,7 +222,7 @@ local function tmux_session(folder)
 		return (path:gsub("[.:]", "_"))
 	end
 	local function real(path)
-		return (vim.uv.fs_realpath(path) or path) .. "/"
+		return vim.uv.fs_realpath(path) or path
 	end
 	-- -u: a name or path is not ASCII alone, whatever the locale says.
 	local listing = run({ "tmux", "-u", "list-sessions", "-F", "#{session_name}:#{session_path}" })
@@ -239,16 +239,17 @@ local function tmux_session(folder)
 		name = table.concat(parts, "/", start)
 		name = name ~= "" and name or "project"
 		local path = folders[name]
-		-- A restored session starts where its first pane was, below the folder
-		-- or elsewhere, and one made by hand anywhere: it is another folder's
-		-- only if it starts in another folder of that name.
 		if not path then
 			free = free or name
-		elseif
-			vim.startswith(real(path), real(folder))
-			or not (named(path) .. "/"):find("/" .. name .. "/", 1, true)
-		then
-			return name, true
+		else
+			-- A restored session starts where its first pane was, below its
+			-- folder or elsewhere, and one made by hand anywhere. Its folder is
+			-- the nearest of that name at or above its start; with none there,
+			-- it is taken for the folder asked about.
+			local at = (named(path) .. "/"):match("^.*()/" .. vim.pesc(name) .. "/")
+			if not at or real(path:sub(1, at + #name)) == real(folder) then
+				return name, true
+			end
 		end
 	end
 	return free or name, false

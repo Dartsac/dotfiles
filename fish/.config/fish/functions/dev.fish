@@ -52,7 +52,7 @@ function _dev_tmux_session --description "Print the name of this directory's tmu
     # directories above are added: two/web.
     # -u: a name or path is not ASCII alone, whatever the locale says.
     set -l sessions (tmux -u list-sessions -F '#{session_name}:#{session_path}' 2>/dev/null)
-    set -l real (path resolve -- (pwd))/
+    set -l real (path resolve -- (pwd))
     set -l parts (pwd | string trim -c / | string replace -ra '[.:]' _ | string split /)
     set -l name
     set -l free
@@ -65,12 +65,13 @@ function _dev_tmux_session --description "Print the name of this directory's tmu
             set -q free[1]; or set free $name
             continue
         end
-        # A restored session starts where its first pane was, below the
-        # directory or elsewhere, and one made by hand anywhere: it is another
-        # directory's only if it starts in another directory of that name.
-        set -l session_real (path resolve -- $session_path)/
-        if test (string sub -l (string length -- $real) -- $session_real) = $real
-            or not string match -qr "/$pattern/" -- (string replace -ra '[.:]' _ -- $session_path)/
+        # A restored session starts where its first pane was, below its
+        # directory or elsewhere, and one made by hand anywhere. Its directory
+        # is the nearest of that name at or above its start; with none there,
+        # it is taken for this one's.
+        set -l named (string replace -ra '[.:]' _ -- $session_path | string match -r "^.*/$pattern(?=/|\$)")
+        if test -z "$named"
+            or test (string sub -l (string length -- $named) -- $session_path | path resolve) = $real
             echo $name
             return
         end
