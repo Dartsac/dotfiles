@@ -38,7 +38,8 @@ shell-integration-features = no-cursor,title
 copy-on-select = true
 clipboard-paste-protection = true
 clipboard-trim-trailing-spaces = true
-clipboard-read = allow
+# Any program's output, a remote host's too, can ask for the clipboard (OSC 52).
+clipboard-read = ask
 clipboard-write = allow
 
 # Terminal Features
