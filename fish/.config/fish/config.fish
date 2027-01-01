@@ -127,11 +127,15 @@ end
 function ks --description 'close the current session (herdr: workspace)'
     switch (multiplexer)
         case herdr
-            if not set -q HERDR_WORKSPACE_ID
+            if not set -q HERDR_PANE_ID
                 echo "ks: run inside a herdr pane" >&2
                 return 1
             end
-            herdr workspace close $HERDR_WORKSPACE_ID >/dev/null
+            # Not HERDR_WORKSPACE_ID: that stays the workspace this shell
+            # started in when its pane moves to another.
+            set -l pane (herdr pane get $HERDR_PANE_ID)
+            and set -l workspace (printf '%s' $pane | jq -er '.result.pane.workspace_id')
+            and herdr workspace close $workspace >/dev/null
         case tmux
             tmux kill-session $argv
     end
