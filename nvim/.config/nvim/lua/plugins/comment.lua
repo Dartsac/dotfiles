@@ -3,7 +3,7 @@
 -- under the cursor so JSX, Vue templates, embedded CSS, etc. comment correctly.
 return {
 	"JoosepAlviste/nvim-ts-context-commentstring",
-	event = "BufReadPost",
+	event = { "BufReadPost", "BufNewFile" },
 	init = function()
 		vim.g.skip_ts_context_commentstring_module = true
 	end,
