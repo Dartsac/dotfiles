@@ -250,9 +250,26 @@ MARKS = ("hold", "dealt")
 
 
 def load_marks(path):
-    """{agent (kept_as): [one of MARKS, its state_change_seq then]}: what you marked with `mark`."""
+    """{agent (kept_as): [one of MARKS, its state_change_seq then, its session where Herdr knew it]}: what you marked with `mark`."""
     return {who: entry for who, entry in load_times(path).items()
-            if isinstance(entry, list) and len(entry) == 2 and entry[0] in MARKS and isinstance(entry[1], int)}
+            if isinstance(entry, list) and len(entry) in (2, 3) and entry[0] in MARKS and isinstance(entry[1], int)}
+
+
+def session_of(agent):
+    return (agent.get("agent_session") or {}).get("value")
+
+
+def mark_on(agent, marks):
+    """An agent's entry in `marks`, or None.
+
+    A restarted server resumes an agent in its pane, in a new terminal: a hold
+    from before is still its own when the session is the same. "dealt" is not
+    looked for, as the new server numbers the changes of state from the start."""
+    who, session = kept_as(agent), session_of(agent)
+    if who in marks or not session:
+        return marks.get(who)
+    return next((entry for key, entry in marks.items()
+                 if key.split(" ")[0] == agent["pane_id"] and entry[0] == "hold" and entry[2:] == [session]), None)
 
 
 def standing(snapshot, awake, marks, git):
@@ -266,7 +283,7 @@ def standing(snapshot, awake, marks, git):
     why, dealt = {}, set()
     for agent in snapshot.get("agents") or []:
         pane, status = agent["pane_id"], agent.get("agent_status")
-        mark, seq = marks.get(kept_as(agent), (None, None))
+        mark, seq = (mark_on(agent, marks) or (None, None))[:2]
         if mark == "dealt" and seq == agent.get("state_change_seq") and status != "working":
             dealt.add(pane)
         elif status not in ("idle", UNSEEN):
@@ -827,11 +844,12 @@ def mark(socket_path, state_dir, pane, what):
     os.makedirs(state_dir, exist_ok=True)
     with open(path + ".lock", "w") as lock:                     # Herdr runs the presses side by side
         fcntl.flock(lock, fcntl.LOCK_EX)
-        marks = {key: entry for key, entry in load_marks(path).items() if key in here}
+        kept = load_marks(path)
+        marks = {key: entry for key, entry in ((key, mark_on(agent, kept)) for key, agent in here.items()) if entry}
         if what == "hold" and marks.get(who, [None])[0] == "hold":
             del marks[who]
         elif what == "hold" or here[who].get("agent_status") != "working":     # at work there is nothing to deal with
-            marks[who] = [what, here[who].get("state_change_seq", 0)]
+            marks[who] = [what, here[who].get("state_change_seq", 0), *filter(None, [session_of(here[who])])]
         write_json(path, marks)
     return 0
 
