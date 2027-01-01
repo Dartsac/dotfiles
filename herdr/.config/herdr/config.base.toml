@@ -146,7 +146,7 @@ key = "prefix+i"
 type = "popup"
 command = 'python3 "$HOME/.config/herdr/faces/faces.py" pick'
 description = "choose the sidebar character (Byte, Wisp, Bit or mixed)"
-width = 100
+width = 103
 height = 11
 
 # The Agents panel: the inbox, or every agent (faces plugin, `faces.py view`).
