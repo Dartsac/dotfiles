@@ -13,6 +13,8 @@ Its run_in_terminal(): a tool that ends before its awaited screen fails.
 Its packages, checked several at once: each failure is counted, and what each
 said is shown.
 
+Its run without a dependency: a font's links do not pass for the package's.
+
 Its fish check: fish's first start leaves nothing running in the machine,
 which the check removes once it is done.
 
@@ -215,6 +217,34 @@ class CheckAtOnceTest(unittest.TestCase):
 
         self.assertEqual(failures, 2)
         self.assertEqual(sorted(printed.splitlines()), ["FAIL  direnv: why", "a traceback", "ok    fish"])
+
+
+@unittest.skipUnless(shutil.which("stow"), "needs stow")
+class CheckWithoutADependencyTest(unittest.TestCase):
+    def test_an_install_that_links_only_fonts_has_stowed_nothing(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        home, clone = root / "home", root / "dotfiles"
+        folder = standalone.INSTALL.FONT_FOLDERS[standalone.PLATFORM][0]
+        (home / folder).mkdir(parents=True)
+        clone.mkdir()
+        for font in ("AlphaMono", "AlphaSans"):
+            (home / folder / f"{font}-Regular.ttf").write_text("")
+        # It names each font that is not installed, and links nothing.
+        (clone / "install").write_text(f"""
+from pathlib import Path
+for font in ("Alpha Mono", "Alpha Sans"):
+    if not list((Path.home() / "{folder}").glob(font.replace(" ", "") + "*")):
+        print(font, "install it")
+""")
+        fonts = [{"font": font, "required": False, "hint": {standalone.PLATFORM: "install it"}}
+                 for font in ("Alpha Mono", "Alpha Sans")]
+
+        with mock.patch.dict(os.environ, HOME=str(home)), mock.patch.object(standalone.INSTALL, "HOME", home), \
+                mock.patch.dict(standalone.CHECKS, alpha=lambda machine: None), \
+                self.assertRaisesRegex(standalone.Failed, "without Alpha Mono stowed nothing"):
+            standalone.check("alpha", {"dependencies": fonts}, clone, set())
 
 
 def running_in(folder):

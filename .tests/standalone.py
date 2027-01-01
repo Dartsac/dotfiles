@@ -1032,7 +1032,8 @@ class Machine:
                               capture_output=True, text=True)
 
     def links(self):
-        return [p for p in self.home.rglob("*") if p.is_symlink()]
+        """The links in the home directory into the clone: its fonts are links too."""
+        return [p for p in self.home.rglob("*") if p.is_symlink() and p.resolve().is_relative_to(self.clone)]
 
 
 def check(package, manifest, clone, hidden):
