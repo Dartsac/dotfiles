@@ -18,6 +18,9 @@ What installs its dependencies on CI's macOS machine: an archive of the
 installs gives the next machine the same files, and never those of another
 version.
 
+What runs it on Ubuntu in Docker: the container gets the folder that holds
+git's data, which a worktree has outside its own.
+
 The repository's root: loading the check and the tests leaves nothing there."""
 import contextlib
 import importlib.util
@@ -408,6 +411,39 @@ class MacosDepsTest(unittest.TestCase):
         result = self.run_script(self.folder / "homebrew.tar", GITHUB_ACTIONS="")
         self.assertEqual(result.returncode, 2)
         self.assertFalse(self.calls.exists())
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class LinuxShTest(unittest.TestCase):
+    """.tests/linux.sh with a `docker` that only notes what it was asked to
+    run: the tests there read the repository with git."""
+
+    def test_git_finds_its_data_in_the_container_from_a_worktree(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        main, worktree, asked = root / "main", root / "job", root / "asked"
+        for name in (".tests/linux.sh", ".github/workflows/standalone.yml"):
+            (main / name).parent.mkdir(parents=True)
+            shutil.copy2(REPO / name, main / name)
+        docker = root / "bin/docker"
+        docker.parent.mkdir()
+        docker.write_text(f'#!/bin/sh\n[ "$1" = info ] || printf "%s\\n" "$@" >"{asked}"\n')
+        docker.chmod(0o755)
+        # None of the variables git sets for a hook, which may run this test.
+        env = {"PATH": f"{docker.parent}{os.pathsep}{os.environ['PATH']}", "HOME": str(root)}
+        for args in (["init", "-q"], ["add", "."],
+                     ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "first"],
+                     ["worktree", "add", "-q", str(worktree)]):
+            subprocess.run(["git", *args], cwd=main, env=env, check=True, capture_output=True)
+
+        result = subprocess.run(["sh", str(worktree / ".tests/linux.sh")], env=env, capture_output=True, text=True)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        words = asked.read_text().splitlines()
+        mounts = [value for option, value in zip(words, words[1:]) if option == "-v"]
+        # The worktree's .git names the second folder by its path here.
+        self.assertEqual(mounts, [f"{worktree}:/dotfiles:ro", f"{main}/.git:{main}/.git:ro"])
 
 
 @unittest.skipUnless(shutil.which("git"), "needs git")

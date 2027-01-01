@@ -7,16 +7,19 @@
 #   .tests/linux.sh          the tests, then every standalone check
 #   .tests/linux.sh eza      the tests, then the named checks
 #
-# Needs Docker running. The repository is mounted read-only.
+# Needs Docker running. The repository is mounted read-only, and so is the
+# folder with git's data, at its own path: a worktree's .git is a file that
+# names it, outside the worktree, and the tests read the repository with git.
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)
 workflow="$repo/.github/workflows/standalone.yml"
 image=$(sed -n 's/.*os: ubuntu-\([0-9][0-9.]*\).*/ubuntu:\1/p' "$workflow" | head -1)
 [ -n "$image" ] || { echo "linux.sh: $workflow names no ubuntu-<release> runner" >&2; exit 2; }
 docker info >/dev/null 2>&1 || { echo "linux.sh: Docker is not running" >&2; exit 2; }
+git_data=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
 
 echo "linux.sh: $image"
-docker run --rm -v "$repo":/dotfiles:ro "$image" sh -c '
+docker run --rm -v "$repo":/dotfiles:ro -v "$git_data":"$git_data":ro "$image" sh -c '
     set -eu
     export DEBIAN_FRONTEND=noninteractive
     useradd -m runner
