@@ -85,8 +85,25 @@ return {
 						:use_regex(true)
 						:set_end_pair_length(1),
 
-					-- Rule for `=` pairs
-					Rule("=", "")
+					-- Spaces around a typed `=`, only in languages where they change
+					-- nothing: a shell assignment or a `--flag=value` breaks with them.
+					Rule("=", "", {
+							"c",
+							"cpp",
+							"java",
+							"javascript",
+							"javascriptreact",
+							"lua",
+							"mysql",
+							"php",
+							"plsql",
+							"python",
+							"rust",
+							"sql",
+							"swift",
+							"typescript",
+							"typescriptreact",
+						})
 						:with_pair(cond.not_inside_quote())
 						:with_pair(function(opts)
 							local last_char = opts.line:sub(opts.col - 1, opts.col - 1)
