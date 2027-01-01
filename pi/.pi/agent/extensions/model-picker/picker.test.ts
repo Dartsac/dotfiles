@@ -204,6 +204,26 @@ test("/model suggestions leave out older versions, and other completions pass", 
   assert.deepEqual(await suggestions("/model fab", [{ model: fables[0] }]), ["fable-5-1", "fable-5-2", "notes.md"]);
 });
 
+test("a full model ID typed after /model comes first in its suggestions, also an older one", async () => {
+  const catalog = ["fable-5-2", "fable-5", "fable-5-1"].map(id => model(id));
+  let factory: any;
+  harness().events.get("session_start")({}, {
+    mode: "tui", scopedModels: [], modelRegistry: { getAvailable: () => catalog },
+    ui: { addAutocompleteProvider: (next: any) => { factory = next; } },
+  });
+  // Enter inserts the first suggestion, unless another one's value starts with what was typed.
+  const suggestions = async (typed: string) => {
+    const line = `/model ${typed}`;
+    const items = catalog.filter(({ id }) => `test/${id}`.includes(typed.trim().toLowerCase())).map(({ id }) => ({ value: `test/${id}`, label: id }));
+    const result = await factory({ getSuggestions: async () => ({ prefix: typed, items }) }).getSuggestions([line], 0, line.length, {});
+    return result.items.map((item: any) => item.label);
+  };
+  for (const typed of ["fable-5", "test/fable-5", "Fable-5", "fable-5 "]) assert.deepEqual(await suggestions(typed), ["fable-5", "fable-5-2"], typed);
+  assert.deepEqual(await suggestions("fable-5-1"), ["fable-5-1"]);
+  assert.deepEqual(await suggestions("fable-5-2"), ["fable-5-2"]);
+  assert.deepEqual(await suggestions("fable"), ["fable-5-2"]);
+});
+
 test("a hidden model stays hidden until its family has a newer version", () => {
   const google = (...ids: string[]) => offered(ids.map(id => ({ provider: "google", id }))).map(({ id }) => id);
   assert.deepEqual(google("gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon", "gemini-4-carbon"), ["gemini-4-carbon"]);
@@ -234,6 +254,10 @@ test("the picker, /model, its suggestions and Ctrl+P all leave out hidden models
   const items = catalog.map(({ id }) => ({ value: `google/${id}`, label: id }));
   const result = await factory({ getSuggestions: async () => ({ prefix: "", items }) }).getSuggestions(["/model gem"], 0, 10, {});
   assert.deepEqual(result.items.map((item: any) => item.label), ["gemini-4-carbon"]);
+  // Typed in full, a hidden one is suggested, as an older one is.
+  const full = "/model google/gemini-4-argon";
+  const named = await factory({ getSuggestions: async () => ({ prefix: "", items }) }).getSuggestions([full], 0, full.length, {});
+  assert.equal(named.items[0].label, "gemini-4-argon");
 
   let cycled: string[] = [];
   const session = Object.create(AgentSession.prototype, {

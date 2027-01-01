@@ -87,17 +87,25 @@ function installPatches() {
   };
 }
 
-/** Leaves models that are not offered out of the suggestions for "/model …". */
+/**
+ * Leaves models that are not offered out of the suggestions for "/model …". One typed in full stays and
+ * comes first: Enter inserts the first suggestion, else a newer version whose ID starts with the typed one.
+ */
 function filterModelSuggestions(ctx: ExtensionContext) {
   ctx.ui.addAutocompleteProvider(current => ({
     triggerCharacters: current.triggerCharacters,
     async getSuggestions(lines, line, col, options) {
       const suggestions = await current.getSuggestions(lines, line, col, options);
-      if (!suggestions || ctx.scopedModels.length || !/^\s*\/model\s/.test((lines[line] ?? "").slice(0, col))) return suggestions;
+      const typed = /^\s*\/model\s(.*)$/.exec((lines[line] ?? "").slice(0, col))?.[1].trim().toLowerCase();
+      if (!suggestions || ctx.scopedModels.length || typed === undefined) return suggestions;
       const available = ctx.modelRegistry.getAvailable();
       const leftOut = new Set(available.map(modelKey));
       for (const model of offered(available)) leftOut.delete(modelKey(model));
-      const items = suggestions.items.filter(item => !leftOut.has(item.value));
+      const named = new Set(available.filter(model => [model.id, modelKey(model)].some(id => id.toLowerCase() === typed)).map(modelKey));
+      const items = [
+        ...suggestions.items.filter(item => named.has(item.value)),
+        ...suggestions.items.filter(item => !named.has(item.value) && !leftOut.has(item.value)),
+      ];
       return items.length ? { ...suggestions, items } : null;
     },
     applyCompletion: (...args) => current.applyCompletion(...args),
