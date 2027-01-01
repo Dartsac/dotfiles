@@ -908,9 +908,9 @@ def check_tmux(machine):
 
 
 def check_tmux_with_required_only(machine):
-    """Without fzf, the one optional dependency, which only the sessionizer
-    uses: in a home with a project to offer, the sessionizer says in one line
-    that fzf is missing, and fails."""
+    """Without fzf, which only the sessionizer uses: in a home with a project
+    to offer, the sessionizer says in one line that fzf is missing, and
+    fails."""
     (machine.home / "code/alpha").mkdir(parents=True)
     fail_unless_only_says([str(machine.home / ".config/tmux/scripts/sessionizer.py")], machine.env, machine.home,
                           "fzf is not installed", "the sessionizer without fzf")

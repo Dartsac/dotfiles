@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -370,6 +371,19 @@ class ManifestsTest(unittest.TestCase):
                     with self.subTest(script=path):
                         self.assertIn(Path(interpreter.group(1)).name, available,
                                       f"{name}/README.package.json does not list what runs {path}")
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_every_command_a_tmux_popup_runs_is_a_declared_dependency(self):
+        """A popup whose command is not installed closes at once and says nothing."""
+        declared = {dep.get("command") for dep in self.manifests["tmux"]["dependencies"]}
+        popups = [line for path in tracked_files() if re.fullmatch(r"tmux/.*\.conf", path)
+                  for line in (REPO / path).read_text().splitlines() if re.match(r"bind.* display-popup ", line)]
+        commands = {shlex.split(line)[-1] for line in popups}
+        self.assertTrue(commands)
+        for command in commands:
+            if not command.startswith("$HOME/.config/tmux/"):  # the package's own scripts
+                with self.subTest(command=command):
+                    self.assertIn(command, declared)
 
     def test_every_offered_package_has_a_standalone_check(self):
         spec = importlib.util.spec_from_file_location("standalone", REPO / ".tests/standalone.py")

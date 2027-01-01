@@ -35,6 +35,14 @@
         "macos": "brew install fzf (prefix Ctrl-f picks a project)",
         "linux": "sudo apt install fzf (prefix Ctrl-f picks a project)"
       }
+    },
+    {
+      "command": "lazygit",
+      "required": false,
+      "hint": {
+        "macos": "brew install lazygit (prefix g opens it in the pane's folder)",
+        "linux": "sudo apt install lazygit, or your distribution's lazygit package (prefix g opens it in the pane's folder); where there is none: https://github.com/jesseduffield/lazygit#installation"
+      }
     }
   ]
 }
