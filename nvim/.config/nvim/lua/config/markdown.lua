@@ -468,11 +468,17 @@ function M.link_at(line, col)
 		end
 	end
 	-- [text](target "title") and <target>
-	-- (An <angle-bracket> destination may contain parentheses.)
-	for _, pattern in ipairs({ "%[[^%]]-%]%((%s*<[^>]*>[^)]*)%)", "%[[^%]]-%]%((.-)%)", "<([^>%s]+)>" }) do
+	-- (An <angle-bracket> destination may contain any parentheses, another one
+	-- balanced ones. The third pattern is for a title with an unbalanced one.)
+	for _, pattern in ipairs({
+		"%[[^%]]-%]%((%s*<[^>]*>[^)]*)%)",
+		"%[[^%]]-%](%b())",
+		"%[[^%]]-%]%((.-)%)",
+		"<([^>%s]+)>",
+	}) do
 		for s, e, inner in matches(line, pattern) do
 			if covers(s, e) then
-				return M.classify_target(inner)
+				return M.classify_target(inner:match("^%((.*)%)$") or inner)
 			end
 		end
 	end
@@ -494,8 +500,15 @@ function M.link_at(line, col)
 			return { kind = "reference", label = label }
 		end
 	end
-	-- bare URL
+	-- bare URL, with each ")" that closes a "(" of its own
 	for s, e in matches(line, "https?://[^%s<>%)%]]+") do
+		while line:sub(e + 1, e + 1) == ")" do
+			local url = line:sub(s, e)
+			if select(2, url:gsub("%(", "")) <= select(2, url:gsub("%)", "")) then
+				break
+			end
+			e = select(2, line:find("^%)[^%s<>%)%]]*", e + 1))
+		end
 		if covers(s, e) then
 			return { kind = "url", target = line:sub(s, e) }
 		end
