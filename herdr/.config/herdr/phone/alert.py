@@ -232,15 +232,22 @@ def main(argv=None, env=None, run=subprocess.run, sleep=time.sleep, urlopen=None
     for seconds in (1, *RETRY_SECONDS):
         sleep(seconds)
         try:
+            config = load_config(config_dir)  # it may have been turned off or changed during the wait
+            if not config:
+                log("not pushed: phone alerts are off now")
+                return 0
             return push_event(config, event, env, run, urlopen)
         except Undelivered as error:
             log(f"not pushed: {error}")
+        except PushError as error:
+            log(f"not pushed: {error}")
+            return 1
     return 1
 
 
 def push_event(config, event, env, run, urlopen):
     """Push the event's finish or question if it still holds and you are away: the
-    exit status. Raises Undelivered when a later try can work."""
+    exit status. Raises PushError, as Undelivered when a later try can work."""
     status = event["agent_status"]
     what = "needs input" if status == "blocked" else "is done"
     is_away, why = away(config, run)
@@ -305,13 +312,7 @@ def push_event(config, event, env, run, urlopen):
         body = " · ".join(part for part in (label, task, detail) if part) or "Herdr"
         link = moshi_link(workspace, agent.get("tab_id"), agent.get("pane_id") or pane) \
             if config["service"] == "moshi" else None
-        try:
-            send(config, title, body, link=link, urgent=status == "blocked", urlopen=urlopen)
-        except Undelivered:
-            raise
-        except PushError as error:
-            log(f"not pushed: {error}")
-            return 1
+        send(config, title, body, link=link, urgent=status == "blocked", urlopen=urlopen)
         with open(ledger, "w") as f:
             f.write(identity + "\n")
         log(f"pushed ({why}): {title} · {body}")
