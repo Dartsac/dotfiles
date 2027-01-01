@@ -473,14 +473,26 @@ local function copyItems(from, to)
 	return false
 end
 
--- Paste text into the focused app, then restore the previous clipboard.
+local function saveClipboard()
+	local saved = { item = hs.pasteboard.readAllData() }
+	if #hs.pasteboard.allContentTypes() > 1 then
+		saved.backup = hs.pasteboard.uniquePasteboard()
+		saved.backedUp = copyItems(CLIPBOARD, saved.backup)
+	end
+	return saved
+end
+
+local function dropBackup(saved)
+	if saved.backup then
+		hs.pasteboard.deletePasteboard(saved.backup)
+	end
+end
+
+-- Paste text into the focused app, then restore the saved clipboard.
 -- The transcript is marked transient so clipboard managers skip it.
 local PASTE_RESTORE_SECS = 0.5
 
-local function pasteText(text)
-	local saved = hs.pasteboard.readAllData()
-	local backup = #hs.pasteboard.allContentTypes() > 1 and hs.pasteboard.uniquePasteboard()
-	local backedUp = backup and copyItems(CLIPBOARD, backup)
+local function pasteText(text, saved)
 	hs.pasteboard.writeAllData({
 		["public.utf8-plain-text"] = text,
 		["org.nspasteboard.TransientType"] = "",
@@ -490,17 +502,15 @@ local function pasteText(text)
 	hs.timer.doAfter(PASTE_RESTORE_SECS, function()
 		-- Something else copied meanwhile is left alone.
 		if hs.pasteboard.changeCount() == ours then
-			if backedUp then
-				copyItems(backup, CLIPBOARD)
-			elseif saved and next(saved) then
-				hs.pasteboard.writeAllData(saved)
+			if saved.backedUp then
+				copyItems(saved.backup, CLIPBOARD)
+			elseif saved.item and next(saved.item) then
+				hs.pasteboard.writeAllData(saved.item)
 			else
 				hs.pasteboard.clearContents()
 			end
 		end
-		if backup then
-			hs.pasteboard.deletePasteboard(backup)
-		end
+		dropBackup(saved)
 	end)
 end
 
@@ -526,10 +536,14 @@ local function deliverText(text)
 		copyText(text, "Kept dictation copied to the clipboard")
 		return
 	end
+	-- Saving several items takes a moment, in which the focus can move too, so
+	-- the check comes after it.
+	local saved = saveClipboard()
 	local t = checkTarget()
 	if t.status == "field" and t.app == pasteApp then
-		pasteText(text)
+		pasteText(text, saved)
 	else
+		dropBackup(saved)
 		copyText(text, "Text field no longer focused: dictation copied to the clipboard")
 	end
 end
