@@ -33,7 +33,7 @@ interface SkillInfo {
 
 const MESSAGE_TYPE = "multi-skill";
 const MAX_SUGGESTIONS = 20;
-const SKILL_TOKEN = /(^|[\s([{<"'`])\/skill:([A-Za-z0-9][\w.-]*)/g;
+const SKILL_TOKEN = /(^|[\s,;([{<"'`])\/skill:([A-Za-z0-9][\w.-]*)/g;
 // Token being typed at the cursor. `$` needs at least one letter so plain `$`, `$5`, `$10` never open it.
 const DOLLAR_AT_CURSOR = /(?:^|[\s([{<"'`])(\$[A-Za-z][\w.:-]*)$/;
 const SLASH_AT_CURSOR = /(?:^|[\s([{<"'`])\/((?:skill:)?[\w.-]*)$/;

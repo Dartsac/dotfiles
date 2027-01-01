@@ -87,6 +87,14 @@ test("sentence punctuation is not part of the name, and unknown names are left a
   assert.equal(inline("use /skill:alpha and /skill:nope"), `${block(alpha)}\n\nuse alpha and /skill:nope`);
 });
 
+test("a skill straight after a comma or semicolon is loaded too", () => {
+  for (const mark of [",", ";"]) {
+    const parsed = parseSkillBlock(inline(`/skill:alpha${mark}/skill:beta fix this`));
+    assert.equal(parsed?.name, "alpha, beta");
+    assert.equal(parsed?.userMessage, `alpha${mark}beta fix this`);
+  }
+});
+
 test("a leading prompt template keeps its place so pi still expands it", () => {
   const expansion = expandSkills("/review check it with /skill:alpha", skills, new Set(["review"]));
   assert.deepEqual(expansion, { kind: "attach", text: "/review check it with alpha", block: block(alpha) });
