@@ -18,7 +18,7 @@ which the check removes once it is done.
 
 What installs its dependencies on CI's macOS machine: an archive of the
 installs gives the next machine the same files, and never those of another
-version.
+version. What installs them on Ubuntu fails when a download does.
 
 What runs it on Ubuntu in Docker: the container gets the folder that holds
 git's data, which a worktree has outside its own.
@@ -459,6 +459,28 @@ class MacosDepsTest(unittest.TestCase):
         result = self.run_script(self.folder / "homebrew.tar", GITHUB_ACTIONS="")
         self.assertEqual(result.returncode, 2)
         self.assertFalse(self.calls.exists())
+
+
+class UbuntuDepsTest(unittest.TestCase):
+    """.tests/ubuntu-deps.sh with stand-ins for each command that would reach
+    the network or the machine: `sudo` runs curl alone, which downloads nothing."""
+
+    def run_script(self, failing_download):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        folder = Path(temp.name).resolve()
+        stubs = folder / "stubs"
+        stubs.mkdir()
+        for name, text in {"id": "echo 1000", "sudo": '[ "$1" != curl ] || exec "$@"', "tar": "exit 0",
+                           "curl": f'case "$*" in *"{failing_download}"*) exit 22 ;; esac'}.items():
+            (stubs / name).write_text(f"#!/bin/sh\n{text}\n")
+            (stubs / name).chmod(0o755)
+        env = {"PATH": f"{stubs}:/usr/bin:/bin", "HOME": str(folder), "FONTS_DIR": str(folder / "fonts")}
+        return subprocess.run(["sh", str(REPO / ".tests/ubuntu-deps.sh")], env=env, capture_output=True, text=True)
+
+    def test_a_failed_tree_sitter_download_fails_it(self):
+        self.assertEqual(self.run_script("no such download").returncode, 0)
+        self.assertNotEqual(self.run_script("tree-sitter-linux").returncode, 0)
 
 
 @unittest.skipUnless(shutil.which("git"), "needs git")

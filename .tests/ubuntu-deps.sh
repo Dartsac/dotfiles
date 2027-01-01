@@ -19,8 +19,10 @@ esac
 releases=https://github.com
 curl -fsSL "$releases/neovim/neovim/releases/latest/download/nvim-linux-$nvim_arch.tar.gz" | $sudo tar -xz -C /opt
 $sudo ln -sf "/opt/nvim-linux-$nvim_arch/bin/nvim" /usr/local/bin/nvim
-curl -fsSL "$releases/tree-sitter/tree-sitter/releases/latest/download/tree-sitter-linux-$ts_arch.gz" |
-	gunzip | $sudo tee /usr/local/bin/tree-sitter >/dev/null
+# Not in a pipe: gunzip's end would hide a download that failed.
+$sudo curl -fsSL -o /usr/local/bin/tree-sitter.gz \
+	"$releases/tree-sitter/tree-sitter/releases/latest/download/tree-sitter-linux-$ts_arch.gz"
+$sudo gunzip -f /usr/local/bin/tree-sitter.gz
 $sudo chmod +x /usr/local/bin/tree-sitter
 
 # Hack Nerd Font, in a user's own font folder ($FONTS_DIR, or this user's):
