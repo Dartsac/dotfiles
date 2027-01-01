@@ -263,6 +263,8 @@ async function main() {
     const line = text.trim();
     editor.setText("");
     if (!line) return;
+    closeGuard.reset(); // this line's result replaces "press again"
+    clearTimeout(closeNoticeTimer);
     editor.addToHistory?.(line);
     try { setNotice(control.submitInspectorControl(controlOptions, controlLine(line))); }
     catch (error) { setNotice(`Not sent: ${error instanceof Error ? error.message : String(error)}`); }
