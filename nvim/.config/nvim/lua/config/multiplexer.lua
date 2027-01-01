@@ -237,7 +237,7 @@ local function tmux_session(folder)
 	local name, free
 	for start = #parts, 1, -1 do
 		name = table.concat(parts, "/", start)
-		name = name ~= "" and name or "project"
+		name = name ~= "" and name or "root"
 		local path = folders[name]
 		if not path then
 			free = free or name
