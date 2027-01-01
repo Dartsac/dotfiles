@@ -19,6 +19,7 @@ explicitly.
 """
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -66,6 +67,24 @@ def herdr(binary, *args):
 
 def same_directory(value, path):
     return bool(value) and Path(value).expanduser().resolve() == path
+
+
+TOKEN_VALUE_LIMIT = 80  # Herdr cuts a token's value to this many characters, without an error.
+
+
+def project_token(path):
+    """The (token, value) that tags a workspace with its project. A path Herdr
+    would cut is tagged by its hash, under a name of its own: project_path's
+    other readers (git-changes.sh, faces.py) take its value for a folder."""
+    if len(str(path)) <= TOKEN_VALUE_LIMIT:
+        return "project_path", str(path)
+    return "project_hash", hashlib.sha256(os.fsencode(path)).hexdigest()
+
+
+def is_project_of(workspace, path):
+    tokens = workspace.get("tokens", {})
+    token, value = project_token(path)
+    return same_directory(tokens.get("project_path"), path) or tokens.get(token) == value
 
 
 def resolved_folder(selected):
@@ -220,13 +239,12 @@ def open_project(selected, binary, project=None, label=None):
 
     # Remember project roots in workspace metadata, so cd/renames do not make
     # duplicate workspaces. Full paths also distinguish same-named projects.
-    match = next((workspace for workspace in workspaces
-                  if same_directory(workspace.get("tokens", {}).get("project_path"), path)), None)
+    match = next((workspace for workspace in workspaces if is_project_of(workspace, path)), None)
     tagged = match is not None
     if not tagged:
         # Adopt existing manually created workspaces using their pane directory.
         untagged = {workspace["workspace_id"]: workspace for workspace in workspaces
-                    if not workspace.get("tokens", {}).get("project_path")}
+                    if not {"project_path", "project_hash"} & workspace.get("tokens", {}).keys()}
         match = next((untagged[pane["workspace_id"]] for pane in snapshot["panes"]
                       if pane["workspace_id"] in untagged
                       and same_directory(pane.get("cwd") or pane.get("foreground_cwd"), path)), None)
@@ -248,7 +266,7 @@ def open_project(selected, binary, project=None, label=None):
         root_pane = created["root_pane"]["pane_id"]
     if not tagged:
         herdr(binary, "workspace", "report-metadata", workspace_id,
-              "--source", "project-picker", "--token", f"project_path={path}")
+              "--source", "project-picker", "--token", "=".join(project_token(path)))
     return workspace_id, root_pane
 
 
