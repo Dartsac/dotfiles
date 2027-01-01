@@ -4,8 +4,9 @@
 # when the repo is clean or the directory isn't a repo. The Spaces sidebar row
 # shows $changes beside the branch.
 #
-# The repo is the workspace's project_path (set by the project picker), else
-# its first pane's directory. git runs with --no-optional-locks so this never
+# The repo is a worktree space's checkout, else the workspace's project_path
+# (set by the project picker), else its first pane's directory: folder_of in
+# faces.py has the same order. git runs with --no-optional-locks so this never
 # takes index.lock while an agent is committing.
 set -eu
 . "$HOME/.config/herdr/scripts/herdr-bin.sh" # sets $herdr
@@ -35,7 +36,8 @@ snapshot=$("$herdr" api snapshot)
 printf '%s' "$snapshot" | jq -r --arg only "$only" '.result.snapshot as $s
 	| $s.workspaces[] | select($only == "" or .workspace_id == $only)
 	| .workspace_id as $w
-	| [$w, (.tokens.project_path
+	| [$w, ((.worktree | select(.is_linked_worktree) | .checkout_path)
+		// .tokens.project_path
 		// ([$s.panes[] | select(.workspace_id == $w) | .cwd // .foreground_cwd] | first)
 		// "")] | @tsv' |
 	while IFS="$(printf '\t')" read -r workspace dir; do
