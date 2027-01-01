@@ -4,8 +4,8 @@ the next `herdr` starts empty, like tmux's kill-server. herdr's recovery
 snapshots in session-snapshots/ are kept.
 
 Targets the session this runs in (a herdr pane's own), else the default one.
-It detaches before stopping: run from a herdr pane, the stop ends the shell
-that started it.
+Run from a herdr pane it detaches before stopping: the stop ends the shell
+that started it. Elsewhere it returns once the server is down.
 """
 
 import json
@@ -32,12 +32,13 @@ def main():
     target = session(binary, name)
     saved = Path(target["session_dir"]) / "session.json"
 
-    if os.fork():
-        return 0  # The calling shell continues (until the server stops it).
-    os.setsid()
-    devnull = os.open(os.devnull, os.O_RDWR)
-    for fd in (0, 1, 2):
-        os.dup2(devnull, fd)
+    if os.environ.get("HERDR_PANE_ID"):
+        if os.fork():
+            return 0  # The calling shell continues (until the server stops it).
+        os.setsid()
+        devnull = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(devnull, fd)
 
     if target["running"]:
         # Returns once the server is down; fails (keeping the layout) otherwise.
