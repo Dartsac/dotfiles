@@ -309,7 +309,7 @@ export default function (pi) {
     // From status files and the parent's tool calls; then, under each
     // subagent among them, the runs only its events tell of.
     const recorded = [...scanChildren(asyncRoot, [sessionFile, sessionId], nestedRoot), ...foregroundRuns.list()];
-    const all = [...recorded, ...nestedFromEvents(eventsRoot, recorded, doneAt)];
+    const all = [...recorded, ...nestedFromEvents(eventsRoot, recorded, doneAt, asyncRoot)];
     // Foreground runs (the parent's own, a foreground workflow's children, a
     // subagent's own) run inside a tool call of the parent or of a subagent:
     // they are in the tree, but neither count as background work nor get tabs.

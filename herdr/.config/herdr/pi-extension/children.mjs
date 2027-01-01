@@ -138,8 +138,9 @@ const leftBehind = (c, doneAt) => !isLive(c.state) && (c.endedAt === undefined ?
 // events too, with an asyncDir, the folder of their status file. scanChildren
 // finds those by their subagent's session, which a foreground subagent of the
 // parent's (ForegroundRuns) does not record: its background runs are read
-// from the folder their events name.
-export function nestedFromEvents(eventsRoot, children, doneAt = 0) {
+// from the folder their events name. Such a run may be a step of a background
+// workflow, whose own status is in `asyncRoot`, as every workflow's is.
+export function nestedFromEvents(eventsRoot, children, doneAt = 0, asyncRoot = "") {
   const parents = children.filter(c => topLevel(c) && !leftBehind(c, doneAt));
   if (!parents.length) return [];
   // A step as the events name it: unlike a child's key, a single run's
@@ -183,7 +184,11 @@ export function nestedFromEvents(eventsRoot, children, doneAt = 0) {
   });
   const recorded = [...background].flatMap(([dir, parent]) => {
     const status = readStatus(dir);
-    return status ? childrenOf([[dir, status]], new Set([status.sessionId])).map(c => ({ ...c, depth: 2, parent: parent.key })) : [];
+    if (!status) return [];
+    const workflow = status.parentWorkflowRunId;
+    const inBackground = RUN_ID.test(workflow ?? "") && !!readStatus(path.join(asyncRoot, workflow));
+    return childrenOf([[dir, status]], new Set([status.sessionId]))
+      .map(c => ({ ...c, depth: 2, parent: parent.key, foreground: c.foreground && !inBackground }));
   });
   return [...foreground, ...recorded].sort((a, b) => a.key.localeCompare(b.key));
 }
