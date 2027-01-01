@@ -112,6 +112,12 @@ test("a phone-width footer in git adds a line with the branch and what changed i
   ]);
 });
 
+test("the footer's git status never takes the index lock, which a commit at that moment needs", () => {
+  const phone = footer({}, "anthropic", job);
+  phone.render(45);
+  assert.deepEqual(phone.gitRuns, [["git", "--no-optional-locks", "status", "--porcelain=v2", "--branch"]]);
+});
+
 test("a clean branch's line is its name alone", async () => {
   const phone = footer({}, "anthropic", { branch: "main", status: "# branch.head main\n# branch.ab +0 -0\n" });
   phone.render(45);

@@ -69,7 +69,9 @@ export default function (pi: ExtensionAPI) {
       const checkGit = (always = false) => {
         if (checking || (!always && checkedAt !== undefined && Date.now() - checkedAt < GIT_STATUS_MS)) return;
         checking = true;
-        pi.exec("git", ["status", "--porcelain=v2", "--branch"], { cwd: ctx.cwd, timeout: GIT_STATUS_MS })
+        // Without the flag, git status takes index.lock to save what it refreshed, and a git add or
+        // commit of the agent's at that moment fails.
+        pi.exec("git", ["--no-optional-locks", "status", "--porcelain=v2", "--branch"], { cwd: ctx.cwd, timeout: GIT_STATUS_MS })
           .then(result => result.code === 0 ? gitChanges(result.stdout) : "", () => "")
           .then(next => {
             checking = false;
