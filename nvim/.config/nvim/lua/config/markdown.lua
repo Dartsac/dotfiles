@@ -494,6 +494,12 @@ function M.link_at(line, col)
 	if destination then
 		return M.classify_target(destination)
 	end
+	for s, e, address in matches(line, "<([^<>@:%s]+@[%w.-]+)>") do
+		-- Right after `[label]:` it is a definition's destination: a path.
+		if covers(s, e) and not line:sub(1, s - 1):match("^ ? ? ?%[[^%]]+%]:%s*$") then
+			return { kind = "url", target = "mailto:" .. address }
+		end
+	end
 	for _, pattern in ipairs({ "%[[^%]]-%]%((%s*<[^>]*>[^)]*)%)", "%[[^%]]-%]%((.-)%)", "<([^>%s]+)>" }) do
 		for s, e, inner in matches(line, pattern) do
 			if covers(s, e) then
