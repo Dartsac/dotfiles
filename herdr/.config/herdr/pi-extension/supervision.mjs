@@ -58,7 +58,7 @@ export function pendingRequests(root, sessionId, previous = [], now = Date.now()
         if (fs.existsSync(path.join(dir, "replies", `${r.id}.json`))) continue;
         const expiresAt = Number.isFinite(r.expiresAt) ? r.expiresAt : r.createdAt + 600_000;
         if (now > expiresAt) continue;
-        pending.set(r.id, { id: r.id, file, createdAt: r.createdAt, expiresAt, agent: clean(r.agent, 40), runId: r.runId, childIndex: Number.isInteger(r.childIndex) ? r.childIndex : 0 });
+        pending.set(r.id, { id: r.id, file, createdAt: r.createdAt, expiresAt, agent: clean(r.agent, 40) });
       } catch {
         // Atomic writes normally avoid this. Do not call an unreadable request
         // resolved just because one read failed; retry on the next tick.
