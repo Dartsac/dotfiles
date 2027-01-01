@@ -18,7 +18,7 @@ links a package's top-level README.*):
   description     one line for the list
   role            "core" (macOS and Linux), "optional", or "owner" (kept
                   for the repository's owner, not offered)
-  platforms       ["macos", "linux"]
+  platforms       ["macos", "linux"]; ./install refuses it on any other
   dependencies    [{"command", "required": true|false,
                     "hint": {"macos": ..., "linux": ...}}]
                   A command an app keeps outside PATH also takes
@@ -124,6 +124,8 @@ def refusal(name, manifest, force):
         if (REPO / name).is_dir():
             return f"{name}: not offered by ./install yet (no {name}/{MANIFEST})"
         return f"{name}: no such package"
+    if THIS_PLATFORM not in manifest["platforms"]:
+        return f"{name}: for {' and '.join(PLATFORM_NAMES[p] for p in manifest['platforms'])} only"
     if manifest["role"] not in OFFERED and not force:
         return f"{name}: the owner's own package, not offered; use --force to stow it anyway"
     return None

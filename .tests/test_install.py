@@ -183,6 +183,21 @@ class InstallTest(unittest.TestCase):
         self.assertIn("--force", result.stderr)
         self.assertEqual(self.links(), [])
 
+    def test_refuses_a_package_for_another_platform_also_with_force_and_stows_nothing(self):
+        other = next(p for p in HINTS if p != PLATFORM)
+        self.package("alpha", {".config/alpha/alpharc": ""})
+        self.package("there", {".config/there/rc": ""}, role="optional", platforms=[other])
+        self.package("own", {".own/settings": ""}, role="owner", platforms=[other])
+
+        for args in (["alpha", "there"], ["--force", "own"], ["own"]):
+            with self.subTest(args=args):
+                result = self.install(*args)
+
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(f"{args[-1]}: for {'Linux' if other == 'linux' else 'macOS'} only", result.stderr)
+                self.assertNotIn("--force", result.stderr)
+                self.assertEqual(self.links(), [])
+
     def test_stows_an_owner_package_with_force_using_its_stow_flags(self):
         self.package("own", {".own/agent/settings": "s\n"}, role="owner", stow_flags=["--no-folding"])
 
