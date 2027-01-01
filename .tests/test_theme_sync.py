@@ -364,63 +364,20 @@ class OverlayTest(unittest.TestCase):
                 self.assertIn("# >>> theme-sync", self.read(name))
                 self.assertEqual(oct((self.config / name).stat().st_mode & 0o777), oct(0o600))
 
-    def test_an_override_that_is_a_symlink_stays_one_and_its_file_gets_the_block(self):
-        self.owner_overrides()
-        link, kept = self.config / "tmux/tmux.local.conf", self.home / "kept/tmux.conf"
-        kept.parent.mkdir()
-        link.rename(kept)
-        link.symlink_to("../../kept/tmux.conf")
-
-        self.theme_sync()
-
-        self.assertTrue(link.is_symlink())
-        self.assertIn(self.pro["comment"], kept.read_text())
-        self.assertIn("everything is up to date", self.theme_sync())
-
-    def test_an_override_linked_to_a_file_not_there_yet_keeps_the_link_and_the_file_is_made(self):
-        link, kept = self.config / "tmux/tmux.local.conf", self.home / "kept/tmux.conf"
-        kept.parent.mkdir()
+    def test_an_override_that_is_a_symlink_is_left_alone_with_the_file_it_links_to(self):
+        link, kept = self.config / "tmux/tmux.local.conf", self.home / "kept.conf"
         link.symlink_to(kept)
+        for text in (None, "# My tmux.\n"):
+            with self.subTest(text=text):
+                if text:
+                    kept.write_text(text)
 
-        self.theme_sync()
+                output = self.theme_sync()
 
-        self.assertTrue(link.is_symlink())
-        self.assertIn(self.pro["comment"], kept.read_text())
-
-    def test_an_override_linked_into_a_folder_not_there_is_left_alone(self):
-        link, kept = self.config / "tmux/tmux.local.conf", self.home / "unplugged/tmux.conf"
-        link.symlink_to(kept)
-
-        output = self.theme_sync()
-
-        self.assertTrue(link.is_symlink())
-        self.assertFalse(kept.parent.exists())
-        self.assertIn(f"{link} is left alone", output)
-        self.assertIn(self.pro["green"], self.read("fish/config-local.fish"))
-
-    def test_an_override_linked_to_a_file_this_repository_would_commit_is_left_alone(self):
-        git = ["git", "-C", str(self.repo), "-c", "user.name=Test", "-c", "user.email=test@example.com"]
-        subprocess.run(["git", "init", "-q", str(self.repo)], env=self.env, check=True)
-        (self.repo / ".gitignore").write_text("*.local.conf\n")
-        (self.repo / "tmux/example.conf").write_text("# An example.\n")
-        for args in (["add", "."], ["commit", "-q", "-m", "files"], ["worktree", "add", "-q", str(self.home / "worktree")]):
-            subprocess.run(git + args, env=self.env, check=True, capture_output=True)
-        link = self.config / "tmux/tmux.local.conf"
-        for checkout in (self.repo, self.home / "worktree"):
-            for name in ("tmux/example.conf", "tmux/new.conf"):
-                with self.subTest(checkout=checkout.name, name=name):
-                    link.symlink_to(checkout / name)
-                    output = self.theme_sync()
-
-                    self.assertIn(f"{link} is left alone", output)
-                    self.assertTrue(link.is_symlink())
-                    self.assertEqual(subprocess.run(["git", "-C", str(checkout), "status", "--porcelain"], env=self.env,
-                                                    capture_output=True, text=True).stdout, "")
-                link.unlink()
-
-        link.symlink_to(self.repo / "tmux/tmux.local.conf")
-        self.theme_sync()
-        self.assertIn(self.pro["comment"], (self.repo / "tmux/tmux.local.conf").read_text())
+                self.assertIn(f"{link} is a symlink, so it is left alone", output)
+                self.assertTrue(link.is_symlink())
+                self.assertEqual(kept.read_text() if kept.exists() else None, text)
+                self.assertIn(self.pro["green"], self.read("fish/config-local.fish"))
 
     def test_a_file_beside_an_override_is_not_taken_for_a_temporary_one(self):
         self.owner_overrides()
