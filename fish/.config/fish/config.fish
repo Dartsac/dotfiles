@@ -165,7 +165,7 @@ function tls --description 'list sessions (herdr: workspaces)'
         case herdr
             herdr workspace list | jq -r '.result.workspaces[].label'
         case tmux
-            tmux list-sessions -f '#s' $argv
+            tmux list-sessions -F '#S' $argv
     end
 end
 function a --description 'attach to the multiplexer'
