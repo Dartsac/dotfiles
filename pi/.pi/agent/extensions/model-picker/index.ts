@@ -237,10 +237,14 @@ export default function modelPicker(pi: ExtensionAPI) {
                   : Math.max(0, Math.min(choices.length - 1, index + (pageUp ? -MODEL_ROWS : MODEL_ROWS)));
                 list.setSelectedIndex(next);
               } else if (stage === "model") {
+                const search = input.getValue();
                 input.handleInput(data);
-                const terms = input.getValue().toLowerCase().split(/\s+/).filter(Boolean);
-                visibleItems = items.filter((_, i) => terms.every(term => haystacks[i].includes(term)));
-                modelList = new SelectList(visibleItems, MODEL_ROWS, listTheme);
+                // The same search keeps its list, and the model selected in it.
+                if (input.getValue() !== search) {
+                  const terms = input.getValue().toLowerCase().split(/\s+/).filter(Boolean);
+                  visibleItems = items.filter((_, i) => terms.every(term => haystacks[i].includes(term)));
+                  modelList = new SelectList(visibleItems, MODEL_ROWS, listTheme);
+                }
               }
             }
             tui.requestRender();

@@ -92,6 +92,14 @@ test("Tab returns to model selection without applying", async () => {
   assert.deepEqual(h.changes, [["model", "alpha"], ["thinking", "high"]]);
 });
 
+for (const [name, key] of [["Tab", "\t"], ["Left", "\x1b[D"]]) {
+  test(`${name}, which leaves the search as it is, leaves the selection too`, async () => {
+    const h = harness({ keys: ["a", "down", key, "enter", "enter"] });
+    await h.run();
+    assert.equal(h.changes[0][1], "beta");
+  });
+}
+
 test("non-reasoning models offer only off", async () => {
   const h = harness({ models: [model("plain", false)], keys: ["enter", "enter"] });
   await h.run();
