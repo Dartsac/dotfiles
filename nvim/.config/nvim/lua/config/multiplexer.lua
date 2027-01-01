@@ -212,6 +212,48 @@ local function create_herdr_workspace()
 	end
 end
 
+-- The name of the folder's tmux session, and whether it runs: named and found
+-- as the tmux package's scripts/sessionizer.py and fish's functions/dev.fish
+-- do, so each finds the others' sessions. . and : become _, as tmux reads them
+-- in a target as a pane and a window, and where another folder's session has
+-- the name, the folders above are added: two/web. nil when tmux does not start.
+local function tmux_session(folder)
+	local function named(path)
+		return (path:gsub("[.:]", "_"))
+	end
+	local function real(path)
+		return (vim.uv.fs_realpath(path) or path) .. "/"
+	end
+	-- -u: a name or path is not ASCII alone, whatever the locale says.
+	local listing = run({ "tmux", "-u", "list-sessions", "-F", "#{session_name}:#{session_path}" })
+	if not listing then
+		return nil
+	end
+	local folders = {} -- empty without a server
+	for name, path in (listing.stdout or ""):gmatch("([^:\n]+):([^\n]*)") do
+		folders[name] = path
+	end
+	local parts = vim.split(named(folder):gsub("^/", ""), "/")
+	local name, free
+	for start = #parts, 1, -1 do
+		name = table.concat(parts, "/", start)
+		name = name ~= "" and name or "project"
+		local path = folders[name]
+		-- A restored session starts where its first pane was, below the folder
+		-- or elsewhere, and one made by hand anywhere: it is another folder's
+		-- only if it starts in another folder of that name.
+		if not path then
+			free = free or name
+		elseif
+			vim.startswith(real(path), real(folder))
+			or not (named(path) .. "/"):find("/" .. name .. "/", 1, true)
+		then
+			return name, true
+		end
+	end
+	return free or name, false
+end
+
 function M.create_session()
 	if M.current() == "herdr" then
 		return create_herdr_workspace()
@@ -222,17 +264,12 @@ function M.create_session()
 	end
 
 	local cwd = vim.fn.getcwd()
-	-- Named as the tmux package's scripts/sessionizer.py names it, so each finds the
-	-- other's session: . and : become _, as tmux reads them in a target as a pane and a window.
-	local basename = vim.fn.fnamemodify(cwd, ":t"):gsub("[.:]", "_")
-	local session_name = basename ~= "" and basename or "project"
-	local target = "=" .. session_name
-	local exists = run({ "tmux", "has-session", "-t", target })
-	if not exists then
+	local session_name, exists = tmux_session(cwd)
+	if not session_name then
 		return
 	end
 
-	if exists.code ~= 0 then
+	if not exists then
 		local args = { "tmux", "new-session", "-d", "-s", tmux_literal(session_name), "-c", tmux_literal(cwd) }
 		local current_file = editable_file()
 		if current_file then
@@ -245,7 +282,7 @@ function M.create_session()
 	end
 
 	if in_tmux() then
-		checked({ "tmux", "switch-client", "-t", target })
+		checked({ "tmux", "switch-client", "-t", "=" .. session_name })
 	else
 		-- Do not quit the editor or write a shared shell-wrapper marker. Modified
 		-- buffers remain here; another Neovim process only sees files saved to disk.

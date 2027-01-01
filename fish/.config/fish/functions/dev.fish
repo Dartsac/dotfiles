@@ -28,21 +28,53 @@ function dev
                 tmux split-window -v -p 20
                 tmux send-keys -t "$TMUX_PANE" 'nvim .' C-m
             else
-                # Attach to this directory's session, laying it out only if new.
-                # Named as the tmux package's sessionizer names it, so each
-                # finds the other's: . and : become _.
-                set -l session_name (basename (pwd) | string replace -ra '[.:]' _)
-                if tmux has-session -t "=$session_name" 2>/dev/null
+                # Attach to this directory's session, laying it out only if new
+                set -l session_name
+                if set session_name (_dev_tmux_session)
                     tmux attach-session -t "=$session_name"
                 else
                     # tmux expands these as formats, in which #(command)
                     # runs: double each #, except before a [, where tmux
                     # keeps every # as it is.
                     set -l literal (string replace -ra '#(?!#*\[)' '##' -- $session_name (pwd))
-                    tmux new-session -s $literal[1] -c $literal[2] -n $literal[1] \; \
+                    tmux new-session -s $literal[1] -c $literal[2] -n (path basename -- $literal[1]) \; \
                         send-keys v C-m \; \
                         split-window -v -p 20 \;
                 end
             end
     end
+end
+
+function _dev_tmux_session --description "Print the name of this directory's tmux session; fail if it does not run"
+    # Named and found as the tmux package's scripts/sessionizer.py and Neovim's
+    # lua/config/multiplexer.lua do, so each finds the others' sessions: . and
+    # : become _, and where another directory's session has the name, the
+    # directories above are added: two/web.
+    # -u: a name or path is not ASCII alone, whatever the locale says.
+    set -l sessions (tmux -u list-sessions -F '#{session_name}:#{session_path}' 2>/dev/null)
+    set -l real (path resolve -- (pwd))/
+    set -l parts (pwd | string trim -c / | string replace -ra '[.:]' _ | string split /)
+    set -l name
+    set -l free
+    for part in $parts[-1..1]
+        set name (string join / -- $part $name)
+        test -n "$name"; or set name root
+        set -l pattern (string escape --style=regex -- $name)
+        set -l session_path
+        if not set session_path (string match -rg "^$pattern:(.*)" -- $sessions)
+            set -q free[1]; or set free $name
+            continue
+        end
+        # A restored session starts where its first pane was, below the
+        # directory or elsewhere, and one made by hand anywhere: it is another
+        # directory's only if it starts in another directory of that name.
+        set -l session_real (path resolve -- $session_path)/
+        if test (string sub -l (string length -- $real) -- $session_real) = $real
+            or not string match -qr "/$pattern/" -- (string replace -ra '[.:]' _ -- $session_path)/
+            echo $name
+            return
+        end
+    end
+    set -q free[1]; and echo $free; or echo $name
+    return 1
 end

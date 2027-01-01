@@ -12,9 +12,11 @@ one, it offers the subfolders of the common code folders that exist
 herdr's sessionizer (scripts/project-picker.py in the herdr package) offers
 the same list in the same fzf: it imports projects() and choose() from here.
 A session is named after its folder, with each . and : turned into _: tmux
-reads them in a target as a pane and a window (Neovim's
-lua/config/multiplexer.lua names the sessions it makes the same way). Outside
-tmux it attaches to the session; inside, it switches the client to it.
+reads them in a target as a pane and a window. Where another folder's session
+has that name, the folders above are added: two/web, clients/two/web. Neovim's
+lua/config/multiplexer.lua and fish's functions/dev.fish name the sessions
+they make the same way: change all three. Outside tmux it attaches to the
+session; inside, it switches the client to it.
 """
 
 import argparse
@@ -127,19 +129,42 @@ def choose(candidates, prompt="Project> ", preview=True):
     return selected
 
 
+def session_for(path):
+    """The name of `path`'s session, and whether it runs."""
+    # -u: a name or path is not ASCII alone, whatever the locale says.
+    listing = subprocess.run(["tmux", "-u", "list-sessions", "-F", "#{session_name}:#{session_path}"],
+                             capture_output=True, text=True).stdout  # empty without a server
+    folders = dict(line.split(":", 1) for line in listing.split("\n") if line)
+
+    def has_session(name):
+        # A restored session starts where its first pane was, below the folder
+        # or elsewhere, and one made by hand anywhere: it is another folder's
+        # only if it starts in another folder of that name.
+        if name not in folders:
+            return False
+        below = f"{os.path.realpath(folders[name])}/".startswith(f"{os.path.realpath(path)}/")
+        return below or f"/{name}/" not in re.sub(r"[.:]", "_", folders[name]) + "/"
+
+    parts = re.sub(r"[.:]", "_", str(path)).strip("/").split("/")
+    names = ["/".join(parts[start:]) or "root" for start in reversed(range(len(parts)))]
+    for name in names:
+        if has_session(name):
+            return name, True
+    return next((name for name in names if name not in folders), names[-1]), False
+
+
 def open_session(directory):
     # Absolute, so that `.` is named after its folder; symlinks are kept.
     path = Path(os.path.abspath(os.path.expanduser(directory)))
     if not path.is_dir():
         raise RuntimeError(f"not a folder: {directory}")
-    name = re.sub(r"[.:]", "_", path.name) or "root"
+    name, running = session_for(path)
     new_session = ["tmux", "new-session", "-s", literal(name), "-c", literal(str(path))]
     if not os.environ.get("TMUX"):
         os.execvp("tmux", new_session + ["-A"])
-    target = f"={name}"
-    if subprocess.run(["tmux", "has-session", "-t", target], capture_output=True).returncode != 0:
+    if not running:
         subprocess.run(new_session + ["-d"], check=True)
-    subprocess.run(["tmux", "switch-client", "-t", target], check=True)
+    subprocess.run(["tmux", "switch-client", "-t", f"={name}"], check=True)
 
 
 def main(argv):
