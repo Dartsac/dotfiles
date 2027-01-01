@@ -450,6 +450,21 @@ local function matches(line, pattern)
 	end
 end
 
+--- The end of the address that starts at `s` and is made of characters of the
+--- class `plain`, which leaves out ")": one that closes a "(" of the address
+--- belongs to it all the same.
+local function address_end(line, s, plain)
+	local _, e = line:find("^" .. plain .. "*", s)
+	while line:sub(e + 1, e + 1) == ")" do
+		local address = line:sub(s, e)
+		if select(2, address:gsub("%(", "")) <= select(2, address:gsub("%)", "")) then
+			break
+		end
+		_, e = line:find("^%)" .. plain .. "*", e + 1)
+	end
+	return e
+end
+
 --- The link under the cursor column (0-based), if any.
 ---@param line string
 ---@param col integer
@@ -457,7 +472,7 @@ end
 function M.link_at(line, col)
 	local pos = col + 1
 	local function covers(s, e)
-		return s and pos >= s and pos <= e
+		return s and e and pos >= s and pos <= e
 	end
 	-- [[target#heading|alias]]
 	for s, e, inner in matches(line, "%[%[(.-)%]%]") do
@@ -467,19 +482,25 @@ function M.link_at(line, col)
 			return { kind = "wiki", target = name or target, anchor = anchor }
 		end
 	end
-	-- [text](target "title") and <target>
-	-- (An <angle-bracket> destination may contain any parentheses, another one
-	-- balanced ones. The third pattern is for a title with an unbalanced one.)
-	for _, pattern in ipairs({
-		"%[[^%]]-%]%((%s*<[^>]*>[^)]*)%)",
-		"%[[^%]]-%](%b())",
-		"%[[^%]]-%]%((.-)%)",
-		"<([^>%s]+)>",
-	}) do
-		for s, e, inner in matches(line, pattern) do
-			if covers(s, e) then
-				return M.classify_target(inner:match("^%((.*)%)$") or inner)
-			end
+	-- [text](target "title")
+	for s, open in matches(line, "%[[^%]]-%]%(%s*") do
+		local from = open + 1
+		local after = address_end(line, from, "[^%s)]") + 1
+		-- The closing ")": after an <angle-bracket> destination, which may contain
+		-- any parentheses, or after one whose parentheses balance and its title;
+		-- for any other text, the first.
+		local e = line:match("^<[^>]*>[^)]*()%)", from)
+			or line:match("^%s*()%)", after)
+			or line:match("^%s+[\"'(].-()%)", after)
+			or line:find(")", from, true)
+		if covers(s, e) then
+			return M.classify_target(line:sub(from, e - 1))
+		end
+	end
+	-- <target>
+	for s, e, target in matches(line, "<([^>%s]+)>") do
+		if covers(s, e) then
+			return M.classify_target(target)
 		end
 	end
 	-- Reference links, resolved later against the buffer's definitions:
@@ -501,14 +522,8 @@ function M.link_at(line, col)
 		end
 	end
 	-- bare URL, with each ")" that closes a "(" of its own
-	for s, e in matches(line, "https?://[^%s<>%)%]]+") do
-		while line:sub(e + 1, e + 1) == ")" do
-			local url = line:sub(s, e)
-			if select(2, url:gsub("%(", "")) <= select(2, url:gsub("%)", "")) then
-				break
-			end
-			e = select(2, line:find("^%)[^%s<>%)%]]*", e + 1))
-		end
+	for s in matches(line, "https?://[^%s<>%)%]]+") do
+		local e = address_end(line, s, "[^%s<>%)%]]")
 		if covers(s, e) then
 			return { kind = "url", target = line:sub(s, e) }
 		end
