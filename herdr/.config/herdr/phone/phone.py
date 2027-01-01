@@ -796,9 +796,10 @@ def status(paths):
 def push(paths, args):
     herdr = herdr_binary()
     config_dir = push_config_dir(herdr)
-    if not config_dir:
-        raise SystemExit(f"phone.py: the plugin {PLUGIN_ID} is not linked: run phone.py setup first")
     action = args[0] if args else None
+    # Herdr names a config folder for any id, so the folder does not show that the plugin is linked.
+    if not config_dir or (action not in (None, "off") and not plugin_linked(herdr)):
+        raise SystemExit(f"phone.py: the plugin {PLUGIN_ID} is not linked: run phone.py setup first")
     if action == "off":
         path = Path(config_dir) / alert.CONFIG_NAME
         if path.exists():
