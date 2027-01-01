@@ -16,7 +16,7 @@ return {
 						"TelescopeResults",
 					},
 					filetypes_allowlist = {},
-					modes_denylist = { "v", "V", "nov", "noV", "CTRL-V", "noCTRL-V" },
+					modes_denylist = { "v", "V", "nov", "noV", "\22", "no\22" },
 					modes_allowlist = {},
 					providers_regex_syntax_denylist = {},
 					providers_regex_syntax_allowlist = {},
