@@ -287,7 +287,10 @@ function M.create_session()
 	else
 		-- Do not quit the editor or write a shared shell-wrapper marker. Modified
 		-- buffers remain here; another Neovim process only sees files saved to disk.
-		vim.notify("Session ready. Attach from a shell with: tmux attach-session -t " .. session_name)
+		-- Quoted for fish and for a POSIX shell: in both, a ' or \ stands outside
+		-- the quotes, after a \. The name may hold parts of the folder's path.
+		local quoted = "'=" .. session_name:gsub("[\\']", "'\\%0'") .. "'"
+		vim.notify("Session ready. Attach from a shell with: tmux attach-session -t " .. quoted)
 	end
 end
 
