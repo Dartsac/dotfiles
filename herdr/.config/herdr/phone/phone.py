@@ -500,7 +500,7 @@ def job(name, uid=None):
     result = run(["/bin/launchctl", "print", f"gui/{uid}/{LABELS[name]}"])
     if result.returncode != 0:
         return None, None
-    state = re.search(r"^\s*state = (\S+)", result.stdout, re.M)
+    state = re.search(r"^\s*state = (.+?)\s*$", result.stdout, re.M)
     pid = re.search(r"^\s*pid = (\d+)", result.stdout, re.M)
     return (state.group(1) if state else "unknown"), (int(pid.group(1)) if pid else None)
 
