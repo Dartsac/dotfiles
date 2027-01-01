@@ -17,8 +17,9 @@ FACES = STATES + ("empty",)
 FACE_LABELS = {"idle": "asleep", "ready": "ready", "working": "working", "blocked": "needs you",
                "done": "done", "unknown": "unknown", "empty": "empty space"}
 # Face colors: one per state, and the empty face's. Only the character wears
-# them; all text takes its workspace's color (identity.py). Bit has no font of
-# its own, so it is colored as text.
+# them, and idle's gray the whole line of an agent asleep; all other text takes
+# its workspace's color (identity.py). Bit has no font of its own, so it is
+# colored as text.
 # theme-sync writes these into Herdr Sprites Pixel, outside git.
 # Each is a Dracula PRO color as it comes, unmixed (owner's choice, 2026-11-12,
 # from a side-by-side preview against classic Dracula's):
