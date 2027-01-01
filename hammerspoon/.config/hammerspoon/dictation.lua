@@ -493,6 +493,13 @@ end
 local PASTE_RESTORE_SECS = 0.5
 
 local function pasteText(text, saved)
+	if saved.backup and not saved.backedUp then
+		-- A paste would cost the clipboard its items, so type the text. A typed
+		-- line break would be Return, which sends a message or runs a command.
+		dropBackup(saved)
+		hs.eventtap.keyStrokes((text:gsub("%s*\n%s*", " ")))
+		return
+	end
 	hs.pasteboard.writeAllData({
 		["public.utf8-plain-text"] = text,
 		["org.nspasteboard.TransientType"] = "",
