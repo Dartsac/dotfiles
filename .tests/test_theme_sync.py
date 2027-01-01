@@ -24,6 +24,11 @@ FAILING_TEST = "import unittest\nclass T(unittest.TestCase):\n    def test_it(se
 # macOS's own Python is 3.9: it has no tomllib, which came with 3.11.
 SYSTEM_PYTHON_LACKS_TOMLLIB = os.access("/usr/bin/python3", os.X_OK) and subprocess.run(
     ["/usr/bin/python3", "-c", "import tomllib"], capture_output=True).returncode != 0
+# An old Node refuses the options .tests/pi-extensions.mjs gives it; a machine
+# without Pi, where that runner stops before it uses them, may have one.
+NODE_RUNS_EXTENSION_TESTS = shutil.which("node") is not None and subprocess.run(
+    ["node", "--disable-warning=DEP0205", "--import", "data:text/javascript,", "--test-timeout=30000", "--eval", ""],
+    capture_output=True).returncode == 0
 
 
 class ThrowawayRepo(unittest.TestCase):
@@ -512,7 +517,7 @@ class PreCommitHookTest(ThrowawayRepo):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
 
-    @unittest.skipUnless(shutil.which("node"), "needs node")
+    @unittest.skipUnless(NODE_RUNS_EXTENSION_TESTS, "needs a node that takes the extension runner's options")
     def test_hook_runs_a_pi_extensions_tests_when_one_of_its_files_is_deleted_or_moved_away(self):
         self.pi_install()
         timing, other = "pi/.pi/agent/extensions/timing", "pi/.pi/agent/extensions/other"
