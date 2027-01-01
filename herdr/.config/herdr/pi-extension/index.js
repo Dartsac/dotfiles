@@ -162,6 +162,7 @@ export default function (pi) {
   const reportState = (state, message) => call("pane.report_agent", {
     pane_id: pane, source: "herdr:pi", agent: "pi", state, message, seq: nextSeq(), ...sessionRef,
   });
+  const reportedBlocked = () => lastState?.startsWith('["blocked"');
   const identity = d => d.attention ? `${instance}:${d.attention}` : "";
   // The job has just finished: the rows the tree kept for it leave. The session
   // hears of it only when that clears a row (one entry per change, none per
@@ -213,7 +214,15 @@ export default function (pi) {
           if (stateKey !== lastState) {
             // Herdr tells nobody of a second blocked. Work too short to have
             // been reported lies between an error and what blocked before it.
-            if (next.state === "blocked" && policy.failed() && lastState?.startsWith('["blocked"')) await reportState("working");
+            if (next.state === "blocked" && policy.failed() && reportedBlocked()) {
+              await reportState("working");
+              lastState = '["working"]';
+              if (!root) break;
+              if (JSON.stringify(projection()) !== JSON.stringify(next)) {
+                queued = projection();
+                continue; // limit-resume has taken the error meanwhile, or it is over
+              }
+            }
             await reportState(next.state, clean(next.activity));
             lastState = stateKey;
           }
@@ -527,7 +536,7 @@ export default function (pi) {
     await Promise.all([draining, tabStep]);
     closing?.halt();
     // The next runtime starts idle, and Herdr takes blocked to idle for a finish.
-    if (policy.failed()) await reportState("unknown").catch(() => {});
+    if (reportedBlocked() || policy.failed()) await reportState("unknown").catch(() => {});
     await metadata({ activity: null, "attention-id": null, "attention-title": null, "completion-title": null,
       ...treeTokens([]) }).catch(() => {});
   });

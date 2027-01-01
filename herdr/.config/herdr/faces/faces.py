@@ -59,9 +59,9 @@ Lines 2 and 3 are this plugin's work only so that they can start under the
 name: Herdr indents them by a fixed two cells, so each begins with blank cells
 that make up the difference.
 
-Herdr runs it at startup and again on agent and focus events; a second copy
-sees the first one's lock and exits, so a copy that died is replaced the next
-time anything happens.
+Herdr runs it at startup, and again when an agent appears or you switch space; a
+second copy sees the first one's lock and exits, so a copy that died is
+replaced then.
 
 Working agent and workspace faces animate on the same frame clock. Other
 rows stay still. Herdr logs workspace metadata updates, but its existing
@@ -164,12 +164,17 @@ def load_times(path):
     return data if isinstance(data, dict) else {}
 
 
+def write_json(path, data):
+    """Replace the file in one step."""
+    with open(path + ".tmp", "w") as f:
+        json.dump(data, f)
+    os.replace(path + ".tmp", path)
+
+
 def save_times(path, times):
-    """Replace the file in one step. One that cannot be written costs only what a restart forgets."""
+    """Write the updater's times. A file that cannot be written costs only what a restart forgets."""
     try:
-        with open(path + ".tmp", "w") as f:
-            json.dump(times, f)
-        os.replace(path + ".tmp", path)
+        write_json(path, times)
     except OSError:
         pass
 
@@ -193,12 +198,13 @@ class Awake:
         self.path, self.now = path, now
         self.rested = {k: v for k, v in load_times(path).items() if isinstance(v, (int, float))}
 
-    def update(self, snapshot, seconds):
-        """The panes whose agents came to rest less than `seconds` ago."""
+    def update(self, snapshot, seconds, finished=frozenset()):
+        """The panes whose agents came to rest less than `seconds` ago. `finished` (Ages.finished) did so since the last look."""
         now = self.now()
         resting = [a for a in snapshot.get("agents") or [] if a.get("agent_status") not in BUSY + (UNSEEN,)]
         # The pane id alone: a file from before kept_as.
-        rested = {kept_as(a): self.rested.get(kept_as(a), self.rested.get(a["pane_id"], now)) for a in resting}
+        rested = {kept_as(a): now if kept_as(a) in finished else self.rested.get(kept_as(a), self.rested.get(a["pane_id"], now))
+                  for a in resting}
         if rested != self.rested:               # only when an agent starts, stops, arrives or leaves
             self.rested = rested
             save_times(self.path, rested)
@@ -210,26 +216,40 @@ class Ages:
 
     Herdr gives no times, so the start of each is kept in a file, for a
     restarted updater. Seeing a finished agent changes nothing: its rest began
-    when its work ended. A state Herdr does not know leaves the last one."""
+    when its work ended. A state Herdr does not know leaves the last one.
+
+    Work can come and go between two looks. Herdr numbers each finish and each
+    change of state, so a new number starts the time of a rest or a wait again."""
     PHASES = {"working": "work", "blocked": "wait", "idle": "rest", "done": "rest"}
 
     def __init__(self, path, now=time.time):
         self.path, self.now = path, now
+        self.finished = frozenset()         # who finished something between the last two looks
         self.since = {who: entry for who, entry in load_times(path).items()
-                      if isinstance(entry, list) and len(entry) == 2 and isinstance(entry[1], (int, float))}
+                      if isinstance(entry, list) and len(entry) in (2, 3) and isinstance(entry[1], (int, float))}
+
+    @staticmethod
+    def number(agent, phase):
+        """Which rest or wait this is; None where Herdr does not say."""
+        return agent.get({"rest": "completion_seq", "wait": "state_change_seq"}.get(phase))
 
     def update(self, snapshot, rested):
         """{pane id: seconds}. `rested` (Awake.rested) dates an agent already at rest when it is first seen here."""
-        now, since, ages = self.now(), {}, {}
+        now, since, ages, finished = self.now(), {}, {}, set()
         for agent in snapshot.get("agents") or []:
             who = kept_as(agent)
             was = self.since.get(who)
             phase = self.PHASES.get(agent.get("agent_status")) or (was[0] if was else "rest")
-            if was and was[0] == phase:
-                since[who] = was
+            number = self.number(agent, phase)
+            known = was[2] if was and len(was) == 3 else number         # two: a file from before the numbers
+            if was and was[0] == phase and number in (None, known):
+                since[who] = [phase, was[1], known]
             else:
-                since[who] = [phase, now if was or phase != "rest" else rested.get(who, now)]
+                if was and was[0] == phase == "rest":
+                    finished.add(who)
+                since[who] = [phase, now if was or phase != "rest" else rested.get(who, rested.get(agent["pane_id"], now)), number]
             ages[agent["pane_id"]] = now - since[who][1]
+        self.finished = frozenset(finished)
         if since != self.since:
             self.since = since
             save_times(self.path, since)
@@ -339,6 +359,12 @@ def first_folder(workspace, snapshot):
     return None
 
 
+def oldest_folder(workspace, snapshot):
+    """The folder of the pane made first, wherever it lies now: ids count up (`w1:p9`, `w1:pA`, `w1:pZ`, `w1:p0`, `w1:p11`)."""
+    panes = [p for p in snapshot.get("panes") or [] if p.get("workspace_id") == workspace["workspace_id"]]
+    return min(panes, key=lambda p: (len(p["pane_id"]), p["pane_id"].replace("0", "~"))).get("cwd") if panes else None
+
+
 def space_name(workspace, snapshot, git_line):
     """A space's own name. A worktree space is named after its job,
     its branch, after the area the project picker made it for unless the name
@@ -347,7 +373,7 @@ def space_name(workspace, snapshot, git_line):
     checkout = linked_checkout(workspace)
     # Herdr labels a worktree space after its checkout's folder, or its first pane's
     # once that is another one; any other label is the owner's own.
-    if not checkout or label not in [os.path.basename(folder.rstrip("/")) for folder in (checkout, first_folder(workspace, snapshot) or checkout)]:
+    if not checkout or label not in [os.path.basename(folder.rstrip("/")) for folder in (checkout, oldest_folder(workspace, snapshot) or checkout)]:
         return label
     job = branch_of(git_line(checkout)).removeprefix(WORKTREE_BRANCH_PREFIX) or label
     area = (workspace.get("tokens") or {}).get("area")
@@ -501,7 +527,9 @@ def fade(snapshot, want, awake, ages):
         if pane not in asleep:
             lines.update(wanted_or_set(have, {FADED: None}))
         elif lines.get(TOKEN):
-            lines[FADED] = "%s · %s" % (lines[TOKEN], age_text(ages[pane]))
+            age = " · " + age_text(ages[pane])
+            room = VALUE_LIMIT - len(identity.TITLE_COLORS) - len(age)      # identity.apply's marker goes before it
+            lines[FADED] = lines[TOKEN][:room].rstrip() + age
             for token in (TOKEN, DETAIL) + TREE:
                 lines.pop(token, None)
             lines.update(wanted_or_set(have, dict.fromkeys((TOKEN, DETAIL) + TREE)))
@@ -812,12 +840,15 @@ def mark(socket_path, state_dir, pane, what):
         print("faces: no agent in this pane", file=sys.stderr)
         return 1
     path = marks_path(state_dir, socket_path)
-    marks = {key: entry for key, entry in load_marks(path).items() if key in here}
-    if what == "hold" and marks.get(who, [None])[0] == "hold":
-        del marks[who]
-    elif what == "hold" or here[who].get("agent_status") != "working":     # at work there is nothing to deal with
-        marks[who] = [what, here[who].get("state_change_seq", 0)]
-    save_times(path, marks)
+    os.makedirs(state_dir, exist_ok=True)
+    with open(path + ".lock", "w") as lock:                     # Herdr runs the presses side by side
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        marks = {key: entry for key, entry in load_marks(path).items() if key in here}
+        if what == "hold" and marks.get(who, [None])[0] == "hold":
+            del marks[who]
+        elif what == "hold" or here[who].get("agent_status") != "working":     # at work there is nothing to deal with
+            marks[who] = [what, here[who].get("state_change_seq", 0)]
+        write_json(path, marks)
     return 0
 
 
@@ -892,8 +923,8 @@ def keep_current(socket_path, config, state_dir, sleep, clock, git, now=time.tim
             sleep(IDLE_SECONDS)
             continue
         choice, view = read_choice(config), read_view(config)
-        up = awake.update(snapshot, read_minutes(config) * 60)
         ages = since.update(snapshot, awake.rested)
+        up = awake.update(snapshot, read_minutes(config) * 60, since.finished)
         up, why, dealt = standing(snapshot, up, load_marks(marks_path(state_dir, socket_path)), git)
         label = panel_label(snapshot, up, why, dealt) if view == "inbox" else None
         if (view, label) != shown_view:

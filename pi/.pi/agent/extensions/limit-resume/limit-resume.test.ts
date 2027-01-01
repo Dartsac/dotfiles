@@ -13,7 +13,7 @@ const GEMINI_QUOTA = `{"error":{"message":"You exceeded your current quota, plea
 
 /** Load the extension into a stand-in for Pi with a clock the test moves. */
 function load(t: TestContext, mode = "tui") {
-  t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: NOW });
+  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: NOW });
   const handlers = new Map<string, ((event: any, ctx: any) => any)[]>();
   const sent: { message: any; options: any }[] = [];
   const notices: string[] = [];
@@ -93,10 +93,16 @@ test("other extensions hear until when it waits, and when the wait is over", asy
   assert.deepEqual(pi.told.slice(1), [{ cancelled: true }]);
   await pi.succeed();
   assert.equal(pi.told.length, 2, "nothing to end");
-  for (const [end, cancelled] of [["model_select", true], ["session_tree", true], ["agent_start", false]] as const) {
+  for (const end of ["model_select", "session_tree"]) {
     await pi.fail(ANTHROPIC_429, rejected(2 * HOUR));
     await pi.emit(end);
-    assert.deepEqual(pi.told.at(-1), { cancelled }, end);
+    assert.deepEqual(pi.told.at(-1), { cancelled: true }, end);
+  }
+  for (const end of ["agent_start", "session_shutdown"]) {
+    await pi.fail(ANTHROPIC_429, rejected(2 * HOUR));
+    const before: number = pi.told.length;
+    await pi.emit(end);
+    assert.equal(pi.told.length, before, `${end} says it itself, maybe to others first: told now, they would take the wait for failed`);
   }
   await pi.fail(ANTHROPIC_429, rejected(HOUR));
   pi.break("send");
@@ -104,22 +110,23 @@ test("other extensions hear until when it waits, and when the wait is over", asy
   assert.deepEqual(pi.told.at(-1), { cancelled: false }, "a resume that failed");
 });
 
-test("a resume ends the wait once its turn starts, or has not within a minute", async (t) => {
+test("a resume that never starts ends the wait; one Pi is still preparing does not", async (t) => {
   const pi = load(t);
   await pi.fail(ANTHROPIC_429, rejected(HOUR));
   pi.pass(HOUR + 2 * MINUTE - 20_000);
   assert.equal(pi.sent.length, 1);
   assert.equal(pi.status, undefined);
-  const sentAt = pi.told.length;
   await pi.emit("agent_start");
-  assert.deepEqual(pi.told.at(-1), { cancelled: false });
   await pi.fail(ANTHROPIC_429, { "retry-after": "60" });
   const waiting = pi.told.length;
   while (pi.sent.length < 2) pi.pass(15_000);
-  assert.equal(pi.told.length, waiting, "not over yet: Pi may take a while to start the turn");
+  pi.setIdle(false); // Pi is busy from the message on: compacting, or in another extension's before_agent_start
+  pi.pass(5 * MINUTE);
+  assert.equal(pi.told.length, waiting, "not over yet");
+  pi.setIdle(true); // the preparation failed: no agent_start, and nothing more to come
   pi.pass(MINUTE);
   assert.deepEqual(pi.told.slice(waiting), [{ cancelled: false }], "it did not start");
-  assert.ok(sentAt);
+  assert.equal(pi.sent.length, 2, "and is not sent again");
 });
 
 test("a short throttle, with the account's limit not reached, waits for retry-after", async (t) => {

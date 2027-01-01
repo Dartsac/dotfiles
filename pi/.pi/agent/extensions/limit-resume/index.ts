@@ -66,11 +66,12 @@ export default function (pi: ExtensionAPI) {
     waits = 0;
   }
 
-  function stopWaiting(ctx: ExtensionContext, cancelled = false) {
+  /** `cancelled`: whether the owner ended the wait. Left out, nobody is told: a turn starts or the session ends, which they hear of themselves. */
+  function stopWaiting(ctx: ExtensionContext, cancelled?: boolean) {
     if (!timer) return;
     clearInterval(timer);
     timer = undefined;
-    pi.events.emit(`${NAME}:waiting`, { cancelled });
+    if (cancelled !== undefined) pi.events.emit(`${NAME}:waiting`, { cancelled });
     try { ctx.ui.setStatus(NAME, undefined); } catch { /* the session is gone, and its footer with it */ }
   }
 
@@ -83,15 +84,22 @@ export default function (pi: ExtensionAPI) {
         if (Date.now() < time || !ctx.isIdle()) return;
         clearInterval(timer);
         ctx.ui.setStatus(NAME, undefined);
-        // Pi prepares a turn before it starts. The wait is over at agent_start, or when none has come.
-        timer = setTimeout(() => stopWaiting(ctx), MINUTE);
+        // Pi is busy from the message on, and may prepare the turn for long. The
+        // wait is over at agent_start, or once Pi is idle again with none.
+        timer = setInterval(() => {
+          try {
+            if (ctx.isIdle()) stopWaiting(ctx, false);
+          } catch {
+            stopWaiting(ctx, false);
+          }
+        }, CHECK_EVERY);
         timer.unref?.();
         pi.sendMessage(
           { customType: NAME, content: "The provider's limit that stopped the last request should be over. Continue from where you stopped.", display: true },
           { triggerTurn: true },
         );
       } catch {
-        stopWaiting(ctx);
+        stopWaiting(ctx, false);
       }
     }, CHECK_EVERY);
     timer.unref?.();

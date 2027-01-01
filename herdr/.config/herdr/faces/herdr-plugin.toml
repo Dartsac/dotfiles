@@ -18,10 +18,6 @@ on = "pane.agent_detected"
 command = ["python3", "faces.py", "run"]
 
 [[events]]
-on = "pane.agent_status_changed"
-command = ["python3", "faces.py", "run"]
-
-[[events]]
 on = "workspace.focused"
 command = ["python3", "faces.py", "run"]
 
