@@ -214,8 +214,10 @@ class Ages:
             was = self.since.get(who)
             phase = self.PHASES.get(agent.get("agent_status")) or (was[0] if was else "rest")
             number = self.number(agent, phase)
-            known = was[2] if was and len(was) == 3 else number         # two: a file from before the numbers
-            if was and was[0] == phase and number in (None, known):
+            known = was[2] if was and len(was) == 3 else number         # two: the number is not known yet
+            if was and phase == "wait" and agent.get("agent_status") not in self.PHASES:
+                since[who] = was[:2]            # the change to this state has a number, and so will the one back
+            elif was and was[0] == phase and number in (None, known):
                 since[who] = [phase, was[1], known]
             else:
                 if was and was[0] == phase == "rest":
