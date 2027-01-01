@@ -24,10 +24,9 @@ function dev
             end
         case tmux
             if test -n "$TMUX"
-                # Inside a tmux session: set up the panes
+                # Inside a tmux session: split this pane
                 tmux split-window -v -p 20
-                set top_pane (tmux list-panes -F '#{pane_id} #{pane_top}' | sort -nk2 | head -n1 | awk '{print $1}')
-                tmux send-keys -t $top_pane 'nvim .' C-m
+                tmux send-keys -t "$TMUX_PANE" 'nvim .' C-m
             else
                 # Create a new session with a good name
                 set session_name (basename (pwd))
