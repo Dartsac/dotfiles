@@ -61,7 +61,7 @@ return {
 					entry_maker = make_harpoon_entry({}),
 				})
 			end,
-			desc = "Find all files (including ignored)",
+			desc = "Find files, also ignored (not node_modules or .git)",
 		},
 		{
 			"<leader>fh",
