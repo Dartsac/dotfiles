@@ -12,9 +12,9 @@ A new worktree space asks for its job's name, which names its branch (the
 folder's area typed in first: `herdr-`; Enter alone leaves the name to Herdr),
 branches from the repository's default branch (origin's HEAD), names the
 folder's area (its first folder below the checkout) and opens there, or in the
-deepest of those folders the new checkout has. Outside herdr
-it refuses unless --default-session or --attach names the default session
-explicitly.
+deepest of those folders the new checkout has. The name of a job whose
+checkout exists reopens that job's space instead. Outside herdr it refuses
+unless --default-session or --attach names the default session explicitly.
 --list only prints candidate directories. An optional directory skips fzf.
 """
 
@@ -157,22 +157,38 @@ def ask_job_name(area):
     return "" if branch == area else branch      # the area alone names no job
 
 
+def job_checked_out(branch, checkout, binary):
+    """Whether a linked worktree has the job's branch checked out: git makes no
+    second one. One whose folder was deleted (prunable) does not count: Herdr
+    does not open it, and git's refusal to make it again says how to clear it."""
+    listing = herdr(binary, "worktree", "list", "--cwd", str(checkout))
+    return any(made["is_linked_worktree"] and made.get("branch") == branch and not made.get("is_prunable")
+               for made in listing["worktrees"])
+
+
 def new_worktree_space(path, main_space_id, checkout, binary):
     """A worktree space from the main space, for the folder `path` of its
-    checkout, on a branch named for its job: (its workspace id, its root pane
-    id), or None when the name was not given."""
+    checkout, on a branch named for its job, or the space of the job that has
+    that name already, reopened on its checkout if closed: (its workspace id,
+    its root pane id, None when the space was open), or None when the name was
+    not given."""
     below = path.relative_to(checkout)
     branch = ask_job_name(below.parts[0] if below.parts else "")
     if branch is None:
         return None
-    base = default_branch(checkout)
-    created = herdr(binary, "worktree", "create", "--workspace", main_space_id, *(["--branch", branch] if branch else []),
-                    *(["--base", base] if base else []), "--focus")
+    if branch and job_checked_out(branch, checkout, binary):
+        created = herdr(binary, "worktree", "open", "--workspace", main_space_id, "--branch", branch, "--focus")
+        if created["already_open"]:
+            return created["workspace"]["workspace_id"], None
+    else:
+        base = default_branch(checkout)
+        created = herdr(binary, "worktree", "create", "--workspace", main_space_id, *(["--branch", branch] if branch else []),
+                        *(["--base", base] if base else []), "--focus")
     workspace_id, root_pane = created["workspace"]["workspace_id"], created["root_pane"]["pane_id"]
     if below.parts:
         herdr(binary, "workspace", "report-metadata", workspace_id, "--source", "project-picker",
               "--token", f"area={below.parts[0]}")
-        # The deepest of those folders the new checkout has: git keeps no empty or ignored one.
+        # The deepest of those folders the job's checkout has: git keeps no empty or ignored one.
         made = Path(created["worktree"]["path"])
         there = next((made / part for part in [below, *below.parents] if (made / part).is_dir()), made)
         herdr(binary, "pane", "run", root_pane, f"cd {shlex.quote(str(there))}")
