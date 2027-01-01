@@ -563,9 +563,9 @@ def mosh_real():
     return next((c for c in MOSH_REAL if os.path.isfile(c) and os.access(c, os.X_OK)), None)
 
 
-def plugin_linked(herdr):
+def plugin_linked(herdr, states="enabled"):
     result = run([herdr, "plugin", "list"])
-    return result.returncode == 0 and re.search(rf"^- {re.escape(PLUGIN_ID)} .*\benabled\b", result.stdout, re.M)
+    return result.returncode == 0 and re.search(rf"^- {re.escape(PLUGIN_ID)} .*\b({states})\b", result.stdout, re.M)
 
 
 def setup(paths):
@@ -610,7 +610,7 @@ def uninstall(paths):
         paths.mosh_link.unlink()
         print(f"removed {paths.mosh_link}")
     herdr = herdr_binary()
-    if plugin_linked(herdr):
+    if plugin_linked(herdr, "enabled|disabled"):
         run([herdr, "plugin", "unlink", PLUGIN_ID])
         print("unlinked the phone plugin")
     print(f"Kept: the keys in {paths.keys} (setup uses them again), Tailscale, and mosh "
