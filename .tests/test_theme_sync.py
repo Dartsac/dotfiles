@@ -73,8 +73,9 @@ class ThrowawayRepo(unittest.TestCase):
             path.write_text(text)
             self.git("add", name)
 
-    def theme_sync(self, *args):
-        return subprocess.run([str(THEME_SYNC), *args], cwd=self.repo, env=self.env, capture_output=True, text=True)
+    def theme_sync(self, *args, folder="."):
+        """theme-sync run from `folder` of the repository."""
+        return subprocess.run([str(THEME_SYNC), *args], cwd=self.repo / folder, env=self.env, capture_output=True, text=True)
 
 
 class ThemeSyncGuardTest(ThrowawayRepo):
@@ -95,6 +96,14 @@ class ThemeSyncGuardTest(ThrowawayRepo):
         for value in ("c0ffee", "0a1b2c"):
             self.assertNotIn(value, (result.stdout + result.stderr).lower())
 
+
+    def test_history_check_reads_the_whole_repository_from_a_folder_in_it(self):
+        leaked = self.commit({"tmux/colors.conf": "set -g fg 0a1b2c\n", "fish/config.fish": "set -g x 1\n"})
+
+        result = self.theme_sync("--check-history", folder="fish")
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"{leaked[:12]} tmux/colors.conf", result.stdout)
 
     def test_history_check_passes_when_only_public_colors_and_numbers_appear(self):
         self.commit({"colors.conf": "fg = #F8F8F2\nbg = #333333\nport = 123456\nplaceholder = {{removed}}\n"})

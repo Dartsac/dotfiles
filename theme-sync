@@ -434,7 +434,7 @@ def check_history():
 
     found = []
     for commit in git("rev-list", "--all").split():
-        for entry in git("ls-tree", "-r", "-z", commit).split("\0"):
+        for entry in git("ls-tree", "-r", "--full-tree", "-z", commit).split("\0"):
             if not entry:
                 continue
             meta, path = entry.split("\t", 1)
