@@ -76,10 +76,8 @@ function M.expand()
 				return
 			end
 			vim.api.nvim_win_call(win, function()
-				local current = vim.api.nvim_win_get_cursor(win)
-				vim.api.nvim_win_set_cursor(win, start)
-				local ok, err = pcall(vim.cmd.normal, { args = { "zg" }, bang = true })
-				vim.api.nvim_win_set_cursor(win, current)
+				-- Not zg, which with 'spell' off takes the 'iskeyword' word here.
+				local ok, err = pcall(vim.cmd.spellgood, { args = { word } })
 				if not ok then
 					vim.notify(tostring(err), vim.log.levels.ERROR)
 				end
