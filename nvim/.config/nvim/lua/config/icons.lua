@@ -26,7 +26,7 @@ return {
 		Package = "",
 		Parameter = "",
 		Property = "",
-		References = "",
+		Reference = "",
 		Snippet = "",
 		String = "",
 		Struct = "",
