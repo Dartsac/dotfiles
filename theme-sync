@@ -283,10 +283,16 @@ def with_block(path, block):
 
 def write_block(install, path, about, text):
     """Write the block into the local override at `path`: its markers, a
-    comment that says what it is (`about`), and `text`."""
+    comment that says what it is (`about`), and `text`. The file is its
+    owner's: it keeps its permissions, and behind a symlink it is the file
+    the link goes to."""
     if not text.endswith("\n"):
         text += "\n"
-    install.write(path, with_block(path, f"{BLOCK_START}: {about}\n{text}{BLOCK_END}\n"))
+    mode = None
+    if path.exists():
+        mode = path.stat().st_mode & 0o777
+        path = path.resolve() if path.is_symlink() else path
+    install.write(path, with_block(path, f"{BLOCK_START}: {about}\n{text}{BLOCK_END}\n"), mode)
 
 
 def holding_a_block(paths):
@@ -499,9 +505,10 @@ class Installer:
         if not self.check:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_name(path.name + ".tmp")
-            tmp.write_text(text)
-            if mode:
-                tmp.chmod(mode)
+            with open(tmp, "w") as file:
+                if mode:  # before the text, which may be for its owner alone
+                    os.chmod(tmp, mode)
+                file.write(text)
             tmp.replace(path)
 
     def copy_tree(self, source, target):

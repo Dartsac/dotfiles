@@ -352,6 +352,31 @@ class OverlayTest(unittest.TestCase):
         ghostty = self.read("ghostty/config.local.ghostty")
         self.assertEqual(re.findall(r"(?m)^theme = .*", ghostty), ["theme = Dracula-Van-Helsing"] * 2, ghostty)
 
+    def test_an_override_keeps_its_permissions(self):
+        self.owner_overrides()
+        for name in ("tmux/tmux.local.conf", "ghostty/config.local.ghostty"):
+            (self.config / name).chmod(0o600)
+
+        self.theme_sync()
+
+        for name in ("tmux/tmux.local.conf", "ghostty/config.local.ghostty"):
+            with self.subTest(name=name):
+                self.assertIn("# >>> theme-sync", self.read(name))
+                self.assertEqual(oct((self.config / name).stat().st_mode & 0o777), oct(0o600))
+
+    def test_an_override_that_is_a_symlink_stays_one_and_its_file_gets_the_block(self):
+        self.owner_overrides()
+        link, kept = self.config / "tmux/tmux.local.conf", self.home / "kept/tmux.conf"
+        kept.parent.mkdir()
+        link.rename(kept)
+        link.symlink_to("../../kept/tmux.conf")
+
+        self.theme_sync()
+
+        self.assertTrue(link.is_symlink())
+        self.assertIn(self.pro["comment"], kept.read_text())
+        self.assertIn("everything is up to date", self.theme_sync())
+
     def test_check_names_each_override_it_would_change_and_writes_nothing(self):
         overrides = self.owner_overrides()
 
