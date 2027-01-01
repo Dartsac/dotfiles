@@ -32,5 +32,7 @@ vim.schedule(function()
 	if vim.api.nvim_buf_get_name(0) ~= "" or vim.bo.buftype ~= "" or not empty then
 		return
 	end
-	harpoon:list():select(1)
+	-- Not always 1: a line left blank in the quick menu is a gap.
+	local list = harpoon:list()
+	list:select(vim.fn.min(vim.tbl_keys(list.items)))
 end)

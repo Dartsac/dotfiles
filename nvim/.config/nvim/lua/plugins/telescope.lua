@@ -6,7 +6,8 @@ local function harpoon_index(filepath)
 		return nil
 	end
 	local rel = vim.fn.fnamemodify(filepath, ":.")
-	for i, item in ipairs(harpoon:list().items) do
+	-- pairs: a line left blank in the quick menu is a gap.
+	for i, item in pairs(harpoon:list().items) do
 		if item.value == rel then
 			return i
 		end
@@ -140,7 +141,7 @@ return {
 							local list = harpoon:list()
 							local index = harpoon_index(filepath)
 							if index then
-								-- Not list:remove_at(), which leaves a gap that hides the later marks.
+								-- Not list:remove_at(), which leaves a gap in the list.
 								require("config.harpoon_cleanup").remove(
 									harpoon,
 									{ { list = list, item = list.items[index] } }

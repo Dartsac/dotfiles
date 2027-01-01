@@ -57,16 +57,20 @@ return {
 						end
 
 						local ret = {}
-						for i, mark in ipairs(harpoon:list().items) do
-							ret[i] = {
-								tostring(i),
-								function()
-									harpoon:list():select(i)
-								end,
-								desc = mark.value,
-								icon = { icon = "󱡀", hl = "WhichKeyIconBlue" },
-								hidden = i > 1 or nil, -- the popup lists the first entry only
-							}
+						local list = harpoon:list()
+						for i = 1, list:length() do
+							local mark = list.items[i] -- nil for a line left blank in the quick menu
+							if mark then
+								ret[#ret + 1] = {
+									tostring(i),
+									function()
+										harpoon:list():select(i)
+									end,
+									desc = mark.value,
+									icon = { icon = "󱡀", hl = "WhichKeyIconBlue" },
+									hidden = #ret > 0 or nil, -- the popup lists the first entry only
+								}
+							end
 						end
 						return ret
 					end,

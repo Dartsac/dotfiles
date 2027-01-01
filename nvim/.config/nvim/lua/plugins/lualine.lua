@@ -111,7 +111,8 @@ return {
 								local current_file = vim.fn.fnamemodify(vim.fn.expand("%:p"), ":.")
 								local harpoon_list = harpoon:list().items
 
-								for index, item in ipairs(harpoon_list) do
+								-- pairs: a line left blank in the quick menu is a gap.
+								for index, item in pairs(harpoon_list) do
 									if item.value == current_file then
 										return "󱡀 " .. index
 									end
