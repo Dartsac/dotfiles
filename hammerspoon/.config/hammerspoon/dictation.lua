@@ -118,6 +118,7 @@ local LABEL = "REC"
 
 local task, buffer = nil, ""
 local deliver = "paste" -- "paste" for live dictation, "copy" for the kept recording
+local pasteApp = nil -- the app whose text field was focused when dictation stopped
 local hud, levels, lit, decayTimer, blinkTimer, hudState = nil, {}, {}, nil, nil, nil
 local dotIdx, textIdx, blockIdx, blockColor = nil, {}, {}, {}
 local borderIdx, targetIdx, hudW, hudScreen = {}, nil, nil, nil
@@ -473,9 +474,24 @@ local function keptKeyLabel()
 	return label .. CONFIG.keptKey:upper()
 end
 
-local function copyText(text)
+local function copyText(text, message)
 	hs.pasteboard.setContents(text)
-	hs.alert.show("Kept dictation copied to the clipboard")
+	hs.alert.show(message)
+end
+
+-- The focus may have moved while Deepgram transcribed: a paste would go to
+-- another app, or nowhere.
+local function deliverText(text)
+	if deliver == "copy" then
+		copyText(text, "Kept dictation copied to the clipboard")
+		return
+	end
+	local t = checkTarget()
+	if t.status == "field" and t.app == pasteApp then
+		pasteText(text)
+	else
+		copyText(text, "Text field no longer focused: dictation copied to the clipboard")
+	end
 end
 
 local function handle(msg)
@@ -484,11 +500,7 @@ local function handle(msg)
 			pushLevel(msg.level)
 		end
 	elseif msg.text then
-		if deliver == "copy" then
-			copyText(msg.text)
-		else
-			pasteText(msg.text)
-		end
+		deliverText(msg.text)
 	elseif msg.event == "ready" then
 		if hudState == "connecting" then
 			setState("listening")
@@ -570,6 +582,7 @@ function M.stop()
 	local t = checkTarget()
 	-- Signal the helper before touching the display, so stopping always works.
 	if t.status == "field" then
+		pasteApp = t.app
 		task:interrupt() -- SIGINT: transcribe everything and paste
 	else
 		task:terminate() -- SIGTERM: save the audio to keptPath, send nothing
