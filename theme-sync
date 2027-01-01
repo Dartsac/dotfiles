@@ -67,8 +67,9 @@ REPO = Path(__file__).resolve().parent
 TEMPLATES = REPO / "theme-templates.txt"
 # {{name}}, or {{name+other:percent}} for a blend of two colors.
 TOKEN = re.compile(r"\{\{([a-z_]+)(?:\+([a-z_]+):(\d{1,2}))?\}\}")
-# A color value in text: ("#" or "", six hex digits).
-COLOR_VALUE = re.compile(r"(?<![0-9A-Za-z])(#?)([0-9A-Fa-f]{6})(?![0-9A-Za-z])")
+# A color value in text: ("#", "0x" or "", six hex digits). Two digits of
+# opacity may follow one with a mark.
+COLOR_VALUE = re.compile(r"(?<![0-9A-Za-z])(#|0[xX])?([0-9A-Fa-f]{6})(?(1)(?:[0-9A-Fa-f]{2})?)(?![0-9A-Za-z])")
 # The name the guards give a package value that no palette names.
 UNNAMED = "unnamed"
 # A local override's block: the lines from the first marker to the second.
@@ -404,7 +405,7 @@ def colors_in(text, names):
     """Names of the package colors whose values appear in text."""
     found = []
     for mark, value in COLOR_VALUE.findall(text):
-        # Six digits without "#" are far more often a number than a color.
+        # Six digits without a mark are far more often a number than a color.
         if value.lower() in names and (mark or not value.isdigit()):
             found.append(names[value.lower()])
     return found

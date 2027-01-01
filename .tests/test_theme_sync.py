@@ -173,6 +173,25 @@ class ThemeSyncGuardTest(ThrowawayRepo):
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn("notes.txt:2: use {{orange}}", result.stdout)
 
+    def test_both_checks_know_a_color_written_as_a_number_or_with_its_opacity(self):
+        for text in ("0xc0ffee", "0XC0FFEE", "#c0ffee80"):
+            with self.subTest(text=text):
+                self.stage({"colors.lua": f"fg = {text}\n"})
+                staged = self.theme_sync("--check-staged")
+                self.assertEqual(staged.returncode, 1, staged.stdout + staged.stderr)
+                self.assertIn("colors.lua:1: use {{orange}}", staged.stdout)
+
+                leaked = self.commit({})
+                history = self.theme_sync("--check-history")
+                self.assertEqual(history.returncode, 1, history.stdout + history.stderr)
+                self.assertIn(f"{leaked[:12]} colors.lua: orange", history.stdout)
+
+    def test_neither_check_takes_part_of_a_longer_number_or_word_for_a_color(self):
+        self.stage({"notes.txt": "c0ffee80 0xc0ffee8 #c0ffee8 0xc0ffee8012 #c0ffeecup c0ffeecup 10xc0ffee\n"})
+        self.assertEqual(self.theme_sync("--check-staged").returncode, 0)
+        self.commit({})
+        self.assertEqual(self.theme_sync("--check-history").returncode, 0)
+
     def test_history_check_also_names_values_from_the_package_outside_its_palette(self):
         leaked = self.commit({"fish/lean.fish": "set -g tide_color BEEFED\nset -g grey 444444\nset -g pink ff79c6\n"})
 
@@ -382,6 +401,15 @@ class OverlayTest(unittest.TestCase):
 
         self.assertNotIn("the free Dracula theme stays", output)
         self.assertIn(str(self.nvim_theme), output)
+
+    def test_a_value_the_package_writes_with_its_opacity_is_recorded_for_the_guards(self):
+        editor = Path(self.env["DRACULA_PRO_DIR"]) / "themes/editor.json"
+        editor.write_text('{"selection": "#C0FFEE40"}\n')
+
+        self.theme_sync()
+
+        palette = json.loads((self.home / ".local/share/theme-sync/palette.json").read_text())
+        self.assertEqual(palette["other_values"], ["#c0ffee"])
 
     def test_an_override_whose_package_is_not_stowed_is_left_alone(self):
         for app in ("tmux", "app"):
