@@ -450,19 +450,25 @@ local function matches(line, pattern)
 	end
 end
 
---- The end of the address that starts at `s` and is made of characters of the
---- class `plain`, which leaves out ")": one that closes a "(" of the address
---- belongs to it all the same.
-local function address_end(line, s, plain)
-	local _, e = line:find("^" .. plain .. "*", s)
-	while line:sub(e + 1, e + 1) == ")" do
-		local address = line:sub(s, e)
-		if select(2, address:gsub("%(", "")) <= select(2, address:gsub("%)", "")) then
-			break
-		end
-		_, e = line:find("^%)" .. plain .. "*", e + 1)
+--- The destination of the inline link or image at byte column `col` (0-based),
+--- as Treesitter's CommonMark grammar reads `line`.
+---@return string|nil
+local function inline_destination(line, col)
+	local ok, parser = pcall(vim.treesitter.get_string_parser, line, "markdown_inline")
+	if not ok then
+		return nil
 	end
-	return e
+	local node = parser:parse()[1]:root():named_descendant_for_range(0, col, 0, col + 1)
+	while node and node:type() ~= "inline_link" and node:type() ~= "image" do
+		node = node:parent()
+	end
+	if node then
+		for child in node:iter_children() do
+			if child:type() == "link_destination" then
+				return vim.treesitter.get_node_text(child, line)
+			end
+		end
+	end
 end
 
 --- The link under the cursor column (0-based), if any.
@@ -472,7 +478,7 @@ end
 function M.link_at(line, col)
 	local pos = col + 1
 	local function covers(s, e)
-		return s and e and pos >= s and pos <= e
+		return s and pos >= s and pos <= e
 	end
 	-- [[target#heading|alias]]
 	for s, e, inner in matches(line, "%[%[(.-)%]%]") do
@@ -482,25 +488,17 @@ function M.link_at(line, col)
 			return { kind = "wiki", target = name or target, anchor = anchor }
 		end
 	end
-	-- [text](target "title")
-	for s, open in matches(line, "%[[^%]]-%]%(%s*") do
-		local from = open + 1
-		local after = address_end(line, from, "[^%s)]") + 1
-		-- The closing ")": after an <angle-bracket> destination, which may contain
-		-- any parentheses, or after one whose parentheses balance and its title;
-		-- for any other text, the first.
-		local e = line:match("^<[^>]*>[^)]*()%)", from)
-			or line:match("^%s*()%)", after)
-			or line:match("^%s+[\"'(].-()%)", after)
-			or line:find(")", from, true)
-		if covers(s, e) then
-			return M.classify_target(line:sub(from, e - 1))
-		end
+	-- [text](target "title") and <target>. The patterns are for what CommonMark
+	-- does not take for a link, such as a destination with a space.
+	local destination = inline_destination(line, col)
+	if destination then
+		return M.classify_target(destination)
 	end
-	-- <target>
-	for s, e, target in matches(line, "<([^>%s]+)>") do
-		if covers(s, e) then
-			return M.classify_target(target)
+	for _, pattern in ipairs({ "%[[^%]]-%]%((%s*<[^>]*>[^)]*)%)", "%[[^%]]-%]%((.-)%)", "<([^>%s]+)>" }) do
+		for s, e, inner in matches(line, pattern) do
+			if covers(s, e) then
+				return M.classify_target(inner)
+			end
 		end
 	end
 	-- Reference links, resolved later against the buffer's definitions:
@@ -521,11 +519,12 @@ function M.link_at(line, col)
 			return { kind = "reference", label = label }
 		end
 	end
-	-- bare URL, with each ")" that closes a "(" of its own
+	-- bare URL, up to a ")" that closes no "(" of its own
 	for s in matches(line, "https?://[^%s<>%)%]]+") do
-		local e = address_end(line, s, "[^%s<>%)%]]")
-		if covers(s, e) then
-			return { kind = "url", target = line:sub(s, e) }
+		local wrapped = "(" .. line:match("^[^%s<>%]]+", s) .. ")"
+		local url = (wrapped:match("^%b()") or wrapped):sub(2, -2)
+		if covers(s, s + #url - 1) then
+			return { kind = "url", target = url }
 		end
 	end
 	return nil
