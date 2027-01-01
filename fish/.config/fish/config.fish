@@ -202,7 +202,7 @@ if status is-interactive; and command -q eza
     # lf — lists only files (no directories)
     # (-f already excludes directories; a `| grep` here would receive $argv)
     alias lf "eza -lf --color=always"
-    # lh — lists only hidden files (no directories)
+    # lh — lists only hidden files and folders (not what is in them)
     alias lh "eza -dl .* --group-directories-first"
     # ll — lists everything with directories first
     alias ll "eza -al --icons=always --group-directories-first"
