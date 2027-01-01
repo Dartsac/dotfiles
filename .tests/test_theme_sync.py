@@ -696,7 +696,7 @@ class PreCommitHookTest(ThrowawayRepo):
             self.git("reset", "-q", "--hard", before)
 
     def local_herdr_test(self, name, text):
-        """A Herdr test as the owner's checkout has it: on disk, never in git."""
+        """A Herdr test that the checkout has and the commit does not touch."""
         path = self.repo / "herdr/.config/herdr/tests" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
@@ -743,7 +743,7 @@ class PreCommitHookTest(ThrowawayRepo):
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_hook_lints_herdrs_tests_which_no_other_lint_run_sees(self):
+    def test_hook_lints_herdrs_tests_which_no_ci_run_sees(self):
         seen = self.fake_ruff(1)
         self.local_herdr_test("example_test.py", "import os\n")
         self.local_herdr_test("notes.txt", "x\n")

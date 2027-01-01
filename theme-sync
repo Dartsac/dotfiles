@@ -143,9 +143,9 @@ if git diff --cached --name-only | grep -q -E '^('"$scripts"'|[^/]*\\.py|\\.test
 fi
 # Herdr's tests, when one of its files is staged: the Node tests for its pi
 # extension and for the files they are in, the Python tests for the rest. They
-# stay out of git, so a checkout without them skips this. They make git
+# are not in every checkout: one without them skips this. They make git
 # repositories of their own, so they run outside this commit's git environment.
-# No lint run and no CI run sees the Python tests, so two checks come first:
+# No CI run sees the Python tests, so two checks come first:
 # ruff, where it is installed, and a load of each test by /usr/bin/python3,
 # which runs none. On a Mac that is Python 3.9, and a commit made without
 # Homebrew on PATH runs the tests with it.
