@@ -422,6 +422,21 @@ class OverlayTest(unittest.TestCase):
         self.theme_sync()
         self.assertIn(self.pro["comment"], (self.repo / "tmux/tmux.local.conf").read_text())
 
+    def test_a_file_beside_an_override_is_not_taken_for_a_temporary_one(self):
+        self.owner_overrides()
+        example = self.home / "example.conf"
+        example.write_text("# An example.\n")
+        mine, link = self.config / "ghostty/config.local.ghostty.tmp", self.config / "tmux/tmux.local.conf.tmp"
+        mine.write_text("keep\n")
+        link.symlink_to(example)
+
+        self.theme_sync()
+
+        self.assertEqual(mine.read_text() if mine.exists() else None, "keep\n")
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(example.read_text(), "# An example.\n")
+        self.assertEqual(sorted(path.name for path in (self.config / "tmux").iterdir()), ["tmux.local.conf", "tmux.local.conf.tmp"])
+
     def test_check_names_each_override_it_would_change_and_writes_nothing(self):
         overrides = self.owner_overrides()
 

@@ -536,8 +536,8 @@ class Installer:
         self.changed.append(str(path))
         if not self.check:
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(path.name + ".tmp")
-            with open(tmp, "w") as file:
+            tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+            with open(tmp, "x") as file:  # never a file or a link that is there
                 if mode:  # before the text, which may be for its owner alone
                     os.chmod(tmp, mode)
                 file.write(text)
