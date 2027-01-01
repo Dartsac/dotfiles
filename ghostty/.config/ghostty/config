@@ -69,7 +69,7 @@ keybind = super+v=paste_from_clipboard
 keybind = super+t=new_tab
 keybind = super+w=close_surface
 
-# Switch between the transparent background above and a solid one
+# Switch between the transparent background above and a solid one (macOS only)
 keybind = super+shift+o=toggle_background_opacity
 
 
