@@ -5,7 +5,7 @@
 # first). A real command of the same name (tmux, git, ...) always wins, and
 # nothing applies outside the project. Enable it per project, once, after
 # reading what it ships:
-#   echo 'use project_bins' > .envrc && direnv allow
+#   echo 'use project_bins' >> .envrc && direnv allow
 use_project_bins() {
   export PATH="$PATH:$PWD/bin:$PWD/node_modules/.bin"
 }
